@@ -144,13 +144,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Icon(Icons.verified_user_rounded, color: Color(0xFF00F5D4), size: 15),
                         SizedBox(width: 7),
-                        Text(
-                          '100% ON-DEVICE · ZERO INTERNET PERMISSION',
-                          style: TextStyle(
-                            color: Color(0xFF00F5D4),
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
+                        Flexible(
+                          child: Text(
+                            '100% ON-DEVICE · ZERO INTERNET PERMISSION',
+                            style: TextStyle(
+                              color: Color(0xFF00F5D4),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.0,
+                            ),
                           ),
                         ),
                       ],

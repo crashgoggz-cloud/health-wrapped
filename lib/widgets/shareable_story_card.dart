@@ -28,68 +28,84 @@ class ShareableStoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 360,
-      height: 640,
-      child: ClipRRect(
-        borderRadius: BorderRadius.zero,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Base rich gradient
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: palette.bgColors,
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-            ),
-            // Ambient glow orbs
-            Positioned(
-              top: -90,
-              left: -80,
-              child: _GlowOrb(size: 260, color: palette.orb1),
-            ),
-            Positioned(
-              top: 210,
-              right: -110,
-              child: _GlowOrb(size: 290, color: palette.orb2),
-            ),
-            Positioned(
-              bottom: -100,
-              left: -60,
-              child: _GlowOrb(size: 260, color: palette.orb3),
-            ),
-            // Decorative subtle rings
-            Positioned(
-              top: -50,
-              right: -70,
-              child: Container(
-                width: 200,
-                height: 200,
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+      child: SizedBox(
+        width: 360,
+        height: 640,
+        child: ClipRRect(
+          borderRadius: BorderRadius.zero,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Base rich gradient
+              DecoratedBox(
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withAlpha(15), width: 1.2),
+                  gradient: LinearGradient(
+                    colors: palette.bgColors,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
               ),
-            ),
-            // Card Content
-            Padding(
-              padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: 16),
-                  Expanded(child: _buildBody()),
-                  const SizedBox(height: 12),
-                  _buildFooter(),
-                ],
+              // Ambient glow orbs
+              Positioned(
+                top: -90,
+                left: -80,
+                child: _GlowOrb(size: 260, color: palette.orb1),
               ),
-            ),
-          ],
+              Positioned(
+                top: 210,
+                right: -110,
+                child: _GlowOrb(size: 290, color: palette.orb2),
+              ),
+              Positioned(
+                bottom: -100,
+                left: -60,
+                child: _GlowOrb(size: 260, color: palette.orb3),
+              ),
+              // Decorative subtle rings
+              Positioned(
+                top: -50,
+                right: -70,
+                child: Container(
+                  width: 200,
+                  height: 200,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white.withAlpha(15), width: 1.2),
+                  ),
+                ),
+              ),
+              // Card Content
+              Padding(
+                padding: const EdgeInsets.fromLTRB(26, 28, 26, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          return FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.center,
+                            child: SizedBox(
+                              width: constraints.maxWidth,
+                              child: _buildBody(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildFooter(),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -202,21 +218,22 @@ class ShareableStoryCard extends StatelessWidget {
         : 1.0;
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           'My Year in Motion',
           style: TextStyle(
             color: palette.textPrimary,
-            fontSize: 25,
+            fontSize: 24,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.6,
             height: 1.1,
           ),
         ),
+        const SizedBox(height: 10),
         _glassCard(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -237,7 +254,7 @@ class ShareableStoryCard extends StatelessWidget {
                   formatInt(report.totalSteps),
                   style: TextStyle(
                     color: palette.textPrimary,
-                    fontSize: 36,
+                    fontSize: 34,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -1.2,
                     height: 1.05,
@@ -252,6 +269,7 @@ class ShareableStoryCard extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -327,8 +345,9 @@ class ShareableStoryCard extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 10),
         _glassCard(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -406,8 +425,9 @@ class ShareableStoryCard extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 10),
         _glassCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
               Expanded(
