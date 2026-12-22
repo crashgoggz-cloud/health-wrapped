@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/wrapped_analytics.dart';
 import '../theme/wrapped_palettes.dart';
+import 'giant_pizza_widget.dart';
+import 'hotdog_row_widget.dart';
 
 /// Fixed 9:16 (360 x 640 logical px) Instagram Story Card widget.
 /// When captured with `RenderRepaintBoundary.toImage(pixelRatio: 3.0)`,
@@ -201,6 +203,10 @@ class ShareableStoryCard extends StatelessWidget {
     switch (slideId) {
       case 'steps':
         return _buildStepsBody();
+      case 'hotdogs':
+        return _buildHotdogsBody();
+      case 'pizza-orbit':
+        return _buildPizzaOrbitBody();
       case 'peak-day':
         return _buildPeakDayBody();
       case 'top-exercises':
@@ -613,6 +619,230 @@ class ShareableStoryCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHotdogsBody() {
+    final totalDogsLabel = report.totalYearHotdogs >= 1000000
+        ? '${(report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M'
+        : formatInt(report.totalYearHotdogs);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const HotdogVector(width: 22, height: 13),
+            const SizedBox(width: 7),
+            Text(
+              'THE HOTDOG INDEX',
+              style: TextStyle(
+                color: palette.accent,
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 2.0,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'My average day, laid end-to-end in hotdogs.',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            formatInt(report.avgDailyHotdogs),
+            style: TextStyle(
+              color: palette.accent,
+              fontSize: 52,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -1.6,
+              height: 1.0,
+            ),
+          ),
+        ),
+        Text(
+          'HOTDOGS PER DAY',
+          style: TextStyle(
+            color: palette.accent2,
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.2,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${formatInt(report.avgDailySteps)} avg steps/day · 15 cm standard frankfurter',
+          style: TextStyle(color: palette.textMuted, fontSize: 11),
+        ),
+        const SizedBox(height: 18),
+        _glassCard(
+          padding: const EdgeInsets.all(14),
+          child: HotdogRowMeter(
+            avgDailyHotdogs: report.avgDailyHotdogs,
+            accentColor: palette.accent,
+            mutedColor: palette.textMuted,
+            compact: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _glassCard(
+                padding: const EdgeInsets.all(13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      totalDogsLabel,
+                      style: TextStyle(
+                        color: palette.accent,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text('Hotdogs All Year', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _glassCard(
+                padding: const EdgeInsets.all(13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _fmtDistDec(report.avgDailyKm, report.avgDailyMiles),
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text('Daily Sausage Line', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPizzaOrbitBody() {
+    final p = report.pizzaOrbit;
+    final diamStr = useMiles
+        ? '${p.diameterMiles >= 100 ? formatInt(p.diameterMiles) : p.diameterMiles.toStringAsFixed(1)} mi'
+        : '${p.diameterKm >= 100 ? formatInt(p.diameterKm) : p.diameterKm.toStringAsFixed(1)} km';
+    final circStr = _fmtDist(report.totalKm, report.totalMiles);
+    final wideLabel = p.standardPizzasWide >= 1000000
+        ? '${(p.standardPizzasWide / 1000000).toStringAsFixed(1)}M'
+        : formatInt(p.standardPizzasWide);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'PIZZA CIRCUMFERENCE',
+          style: TextStyle(
+            color: palette.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.0,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'I walked around a pizza $diamStr wide.',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 21,
+            fontWeight: FontWeight.w900,
+            height: 1.18,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Center(
+          child: GiantPizzaOrbit(
+            diameterLabel: diamStr,
+            circumferenceLabel: circStr,
+            accentColor: palette.accent,
+            size: 170,
+            compact: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _glassCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'REAL-WORLD SCALE',
+                style: TextStyle(
+                  color: palette.accent2,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                p.scaleHeadline,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                p.scaleDetail,
+                style: TextStyle(color: palette.textMuted, fontSize: 11.5, height: 1.35),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _glassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '12" PIZZAS ACROSS',
+                style: TextStyle(
+                  color: palette.textMuted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                '$wideLabel pies wide',
+                style: TextStyle(
+                  color: palette.accent,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -50,6 +52,22 @@ class DistanceComparison {
   const DistanceComparison({required this.headline, required this.sub});
   final String headline;
   final String sub;
+}
+
+class PizzaOrbitSummary {
+  const PizzaOrbitSummary({
+    required this.diameterKm,
+    required this.diameterMiles,
+    required this.scaleHeadline,
+    required this.scaleDetail,
+    required this.standardPizzasWide,
+  });
+
+  final double diameterKm;
+  final double diameterMiles;
+  final String scaleHeadline;
+  final String scaleDetail;
+  final int standardPizzasWide; // How many 30cm (12") pizzas side-by-side match this diameter
 }
 
 class PeakDaySummary {
@@ -194,6 +212,11 @@ class WrappedReport {
     required this.days10k,
     required this.totalKm,
     required this.totalMiles,
+    required this.avgDailyKm,
+    required this.avgDailyMiles,
+    required this.avgDailyHotdogs,
+    required this.totalYearHotdogs,
+    required this.pizzaOrbit,
     required this.distanceComparison,
     required this.peakStepDay,
     required this.workoutCount,
@@ -227,6 +250,11 @@ class WrappedReport {
   final int days10k;
   final double totalKm;
   final double totalMiles;
+  final double avgDailyKm;
+  final double avgDailyMiles;
+  final int avgDailyHotdogs;
+  final int totalYearHotdogs;
+  final PizzaOrbitSummary pizzaOrbit;
   final DistanceComparison distanceComparison;
   final PeakDaySummary? peakStepDay;
   final int workoutCount;
@@ -286,6 +314,61 @@ String pickDefaultYear(HealthDataset dataset) {
     if (y.count >= 14) return y.year;
   }
   return years.first.year;
+}
+
+PizzaOrbitSummary _buildPizzaOrbit(double totalKm) {
+  final diameterKm = totalKm / pi;
+  final diameterMiles = diameterKm * 0.621371;
+  final standardPizzasWide = (diameterKm * 1000.0 / 0.30).round();
+
+  String headline;
+  String detail;
+
+  if (diameterKm >= 12742) {
+    final earths = (diameterKm / 12742).toStringAsFixed(1);
+    headline = 'Wider than Planet Earth!';
+    detail = 'That’s $earths× Earth’s diameter in pure mozzarella.';
+  } else if (diameterKm >= 3474) {
+    final moons = (diameterKm / 3474).toStringAsFixed(1);
+    headline = 'Bigger than the Moon';
+    detail = 'Wide enough to eclipse the Moon ($moons× lunar diameter).';
+  } else if (diameterKm >= 2200) {
+    headline = 'The size of Pluto';
+    detail = 'A dwarf-planet-sized pepperoni pie (~2,377 km across).';
+  } else if (diameterKm >= 1200) {
+    headline = 'Wide enough to cover Texas';
+    detail = 'Bigger than the entire state of Texas (~1,240 km wide).';
+  } else if (diameterKm >= 750) {
+    headline = 'The size of the UK & France';
+    detail = 'Wide enough to blanket Britain from Land’s End to John o’ Groats.';
+  } else if (diameterKm >= 400) {
+    headline = 'As wide as Great Britain';
+    detail = 'A crust big enough to stretch from coast to coast across Britain.';
+  } else if (diameterKm >= 200) {
+    headline = 'The size of Ireland';
+    detail = 'Wide enough to cover the Emerald Isle coast-to-coast.';
+  } else if (diameterKm >= 80) {
+    headline = 'Bigger than Greater London';
+    detail = 'Would blanket the entire M25 orbital motorway in melted cheese.';
+  } else if (diameterKm >= 25) {
+    headline = 'Bigger than London';
+    detail = 'A city-sized pie stretching right across the skyline.';
+  } else if (diameterKm >= 5) {
+    headline = 'Wider than Central Park';
+    detail = 'Bigger than Manhattan’s iconic park — crust included.';
+  } else {
+    final pitches = max(1, (diameterKm * 10).round());
+    headline = '$pitches football pitches wide';
+    detail = 'Still the biggest pizza any stadium has ever seen.';
+  }
+
+  return PizzaOrbitSummary(
+    diameterKm: double.parse(diameterKm.toStringAsFixed(diameterKm >= 100 ? 0 : 1)),
+    diameterMiles: double.parse(diameterMiles.toStringAsFixed(diameterMiles >= 100 ? 0 : 1)),
+    scaleHeadline: headline,
+    scaleDetail: detail,
+    standardPizzasWide: standardPizzasWide,
+  );
 }
 
 DistanceComparison _buildDistanceComparison(double totalKm) {
@@ -511,6 +594,13 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
   final avgDailySteps = daysWithSteps > 0 ? (totalSteps / daysWithSteps).round() : 0;
   final totalKm = totalDistanceM / 1000.0;
   final totalMiles = totalKm * 0.621371;
+  final avgDailyDistanceM = daysWithSteps > 0 ? totalDistanceM / daysWithSteps : 0.0;
+  final avgDailyKm = avgDailyDistanceM / 1000.0;
+  final avgDailyMiles = avgDailyKm * 0.621371;
+  // Standard 6-inch (15.24 cm) hotdog laid end-to-end (~5 hotdogs per average 30-inch step)
+  const hotdogLengthM = 0.1524;
+  final avgDailyHotdogs = (avgDailyDistanceM / hotdogLengthM).round();
+  final totalYearHotdogs = (totalDistanceM / hotdogLengthM).round();
 
   PeakDaySummary? peakSummary;
   if (peakDay != null) {
@@ -693,6 +783,11 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     days10k: days10k,
     totalKm: double.parse(totalKm.toStringAsFixed(1)),
     totalMiles: double.parse(totalMiles.toStringAsFixed(1)),
+    avgDailyKm: double.parse(avgDailyKm.toStringAsFixed(1)),
+    avgDailyMiles: double.parse(avgDailyMiles.toStringAsFixed(1)),
+    avgDailyHotdogs: avgDailyHotdogs,
+    totalYearHotdogs: totalYearHotdogs,
+    pizzaOrbit: _buildPizzaOrbit(totalKm),
     distanceComparison: _buildDistanceComparison(totalKm),
     peakStepDay: peakSummary,
     workoutCount: workouts.length,

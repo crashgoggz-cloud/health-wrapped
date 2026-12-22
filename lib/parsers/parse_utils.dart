@@ -427,7 +427,7 @@ ActivityStyle getActivityStyle(String name) {
     return const ActivityStyle('🏊', Color(0xFF38BDF8));
   }
   if (n.contains('hik')) {
-    return const ActivityStyle('🥾', Color(0xFF4ADE80));
+    return const ActivityStyle('⛰️', Color(0xFF4ADE80));
   }
   if (n.contains('strength') ||
       n.contains('weight') ||

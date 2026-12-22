@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../models/health_dataset.dart';
 import '../services/wrapped_analytics.dart';
 import '../theme/wrapped_palettes.dart';
+import '../widgets/giant_pizza_widget.dart';
+import '../widgets/hotdog_row_widget.dart';
 import '../widgets/instagram_share_sheet.dart';
 
 class _StorySlideDef {
@@ -68,6 +70,8 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
     _slides = [
       const _StorySlideDef(id: 'intro', label: 'Intro'),
       if (_report.totalSteps > 0) const _StorySlideDef(id: 'steps', label: 'Steps'),
+      if (_report.totalKm > 0) const _StorySlideDef(id: 'pizza-orbit', label: 'Pizza Orbit'),
+      if (_report.avgDailyHotdogs > 0) const _StorySlideDef(id: 'hotdogs', label: 'Hotdogs'),
       if (_report.peakStepDay != null) const _StorySlideDef(id: 'peak-day', label: 'Peak Day'),
       if (_report.topExercises.isNotEmpty)
         const _StorySlideDef(id: 'top-exercises', label: 'Top Exercises'),
@@ -288,40 +292,57 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          // Year picker dropdown
-          Container(
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: Colors.black38,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white24),
+          // Sleek compact Year picker pill
+          PopupMenuButton<String>(
+            initialValue: _selectedYear,
+            color: const Color(0xFF141524),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Colors.white12),
             ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _selectedYear,
-                dropdownColor: const Color(0xFF141524),
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 18),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-                items: yearOptions.map((y) {
-                  return DropdownMenuItem(
-                    value: y,
-                    child: Text(y == 'all' ? 'All-Time' : y),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val == null || val == _selectedYear) return;
-                  setState(() {
-                    _selectedYear = val;
-                    _currentIndex = 0;
-                    _rebuildReport();
-                  });
-                  _startProgress();
-                },
+            onSelected: (val) {
+              if (val == _selectedYear) return;
+              setState(() {
+                _selectedYear = val;
+                _currentIndex = 0;
+                _rebuildReport();
+              });
+              _startProgress();
+            },
+            itemBuilder: (_) => yearOptions
+                .map((y) => PopupMenuItem<String>(
+                      value: y,
+                      child: Text(
+                        y == 'all' ? 'All-Time' : y,
+                        style: TextStyle(
+                          color: y == _selectedYear ? palette.accent : Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ))
+                .toList(),
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _selectedYear == 'all' ? 'All-Time' : _selectedYear,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 17),
+                ],
               ),
             ),
           ),
@@ -472,6 +493,10 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
         return _slideIntro(palette);
       case 'steps':
         return _slideSteps(palette);
+      case 'hotdogs':
+        return _slideHotdogs(palette);
+      case 'pizza-orbit':
+        return _slidePizzaOrbit(palette);
       case 'peak-day':
         return _slidePeakDay(palette);
       case 'top-exercises':
@@ -673,6 +698,239 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _slideHotdogs(WrappedPalette palette) {
+    final totalDogsLabel = _report.totalYearHotdogs >= 1000000
+        ? '${(_report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M'
+        : formatInt(_report.totalYearHotdogs);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const HotdogVector(width: 26, height: 15),
+            const SizedBox(width: 8),
+            Text(
+              'THE HOTDOG INDEX',
+              style: TextStyle(
+                color: palette.accent,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 2.6,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Your average day, laid end-to-end in hotdogs.',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1.18,
+          ),
+        ),
+        const SizedBox(height: 12),
+        TweenAnimationBuilder<int>(
+          tween: IntTween(begin: 0, end: _report.avgDailyHotdogs),
+          duration: const Duration(milliseconds: 1000),
+          curve: Curves.easeOutCubic,
+          builder: (_, val, __) => FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatInt(val),
+              style: TextStyle(
+                color: palette.accent,
+                fontSize: 62,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -2.0,
+                height: 1.0,
+              ),
+            ),
+          ),
+        ),
+        Text(
+          'HOTDOGS PER DAY',
+          style: TextStyle(
+            color: palette.accent2,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.6,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'From ${formatInt(_report.avgDailySteps)} avg steps/day · 15 cm standard frankfurter',
+          style: TextStyle(color: palette.textMuted, fontSize: 12.5),
+        ),
+        const SizedBox(height: 20),
+        _glassCard(
+          palette,
+          padding: const EdgeInsets.all(16),
+          child: HotdogRowMeter(
+            avgDailyHotdogs: _report.avgDailyHotdogs,
+            accentColor: palette.accent,
+            mutedColor: palette.textMuted,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _glassCard(
+                palette,
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      totalDogsLabel,
+                      style: TextStyle(
+                        color: palette.accent,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text('Hotdogs All Year', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _glassCard(
+                palette,
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _fmtDistDec(_report.avgDailyKm, _report.avgDailyMiles),
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text('Daily Sausage Line', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _slidePizzaOrbit(WrappedPalette palette) {
+    final p = _report.pizzaOrbit;
+    final diamStr = _useMiles
+        ? '${p.diameterMiles >= 100 ? formatInt(p.diameterMiles) : p.diameterMiles.toStringAsFixed(1)} mi'
+        : '${p.diameterKm >= 100 ? formatInt(p.diameterKm) : p.diameterKm.toStringAsFixed(1)} km';
+    final circStr = _fmtDist(_report.totalKm, _report.totalMiles);
+    final wideLabel = p.standardPizzasWide >= 1000000
+        ? '${(p.standardPizzasWide / 1000000).toStringAsFixed(1)}M'
+        : formatInt(p.standardPizzasWide);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'PIZZA CIRCUMFERENCE',
+          style: TextStyle(
+            color: palette.accent,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.6,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'You walked all the way around a pizza $diamStr wide.',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 23,
+            fontWeight: FontWeight.w900,
+            height: 1.18,
+          ),
+        ),
+        const SizedBox(height: 18),
+        Center(
+          child: GiantPizzaOrbit(
+            diameterLabel: diamStr,
+            circumferenceLabel: circStr,
+            accentColor: palette.accent,
+            size: 196,
+          ),
+        ),
+        const SizedBox(height: 18),
+        _glassCard(
+          palette,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'REAL-WORLD SCALE',
+                style: TextStyle(
+                  color: palette.accent2,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.5,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                p.scaleHeadline,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                p.scaleDetail,
+                style: TextStyle(color: palette.textMuted, fontSize: 13.5, height: 1.38),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _glassCard(
+          palette,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '12" PIZZAS ACROSS',
+                style: TextStyle(
+                  color: palette.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              Text(
+                '$wideLabel pies wide',
+                style: TextStyle(
+                  color: palette.accent,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -1345,25 +1603,44 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
                     const SizedBox(height: 10),
                     ...List.generate(top5.length, (i) {
                       final ex = top5[i];
+                      final maxMin = top5.map((e) => e.totalMin).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity);
+                      final pct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
                       return Padding(
-                        padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 7),
-                        child: Row(
+                        padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 8),
+                        child: Column(
                           children: [
-                            SizedBox(
-                              width: 22,
-                              child: Text('${i + 1}', style: TextStyle(color: palette.accent, fontWeight: FontWeight.w900, fontSize: 14)),
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 22,
+                                  child: Text('${i + 1}', style: TextStyle(color: palette.accent, fontWeight: FontWeight.w900, fontSize: 14)),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    '${ex.emoji} ${ex.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                                  ),
+                                ),
+                                Text(
+                                  '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
+                                  style: TextStyle(color: palette.textMuted, fontSize: 12.5),
+                                ),
+                              ],
                             ),
-                            Expanded(
-                              child: Text(
-                                '${ex.emoji} ${ex.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                            const SizedBox(height: 4),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 22),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(3),
+                                child: LinearProgressIndicator(
+                                  value: pct,
+                                  minHeight: 4.5,
+                                  backgroundColor: Colors.white.withAlpha(31),
+                                  valueColor: AlwaysStoppedAnimation(ex.color),
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
-                              style: TextStyle(color: palette.textMuted, fontSize: 12.5),
                             ),
                           ],
                         ),

@@ -48,6 +48,8 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
     _choices = [
       const _CardChoice('summary', 'Wrapped Summary'),
       if (widget.report.totalSteps > 0) const _CardChoice('steps', 'Step Empire'),
+      if (widget.report.totalKm > 0) const _CardChoice('pizza-orbit', 'Pizza Orbit'),
+      if (widget.report.avgDailyHotdogs > 0) const _CardChoice('hotdogs', 'Hotdog Index'),
       if (widget.report.peakStepDay != null) const _CardChoice('peak-day', 'Peak Day'),
       if (widget.report.topExercises.isNotEmpty) const _CardChoice('top-exercises', 'Top Exercises'),
       const _CardChoice('rhythm', 'Rhythm & Streak'),
@@ -200,6 +202,7 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
                 return ChoiceChip(
                   label: Text(c.label),
                   selected: active,
+                  showCheckmark: false,
                   onSelected: (_) => setState(() {
                     _selectedCardId = c.id;
                     _statusMessage = null;

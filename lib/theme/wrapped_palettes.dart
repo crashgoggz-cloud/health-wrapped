@@ -94,6 +94,36 @@ WrappedPalette paletteForSlide(String slideId) {
   switch (slideId) {
     case 'steps':
       return kSharePalettes[2]; // Acid Pop
+    case 'hotdogs':
+      return const WrappedPalette(
+        id: 'hotdogs',
+        name: 'Mustard & Ketchup',
+        bgColors: [Color(0xFF1F0A07), Color(0xFF4D1812), Color(0xFF1C1308)],
+        orb1: Color(0x66FFD166),
+        orb2: Color(0x5EFF595E),
+        orb3: Color(0x424ADE80),
+        accent: Color(0xFFFFD166),
+        accent2: Color(0xFFFF6B6B),
+        cardBg: Color(0x1CFFFFFF),
+        cardBorder: Color(0x38FFD166),
+        textPrimary: Colors.white,
+        textMuted: Color(0xC8FFF4E6),
+      );
+    case 'pizza-orbit':
+      return const WrappedPalette(
+        id: 'pizza-orbit',
+        name: 'Pizzeria Neon',
+        bgColors: [Color(0xFF1A070F), Color(0xFF47121E), Color(0xFF1A0E06)],
+        orb1: Color(0x5EFFD166),
+        orb2: Color(0x5EFF4D6D),
+        orb3: Color(0x4022C55E),
+        accent: Color(0xFFFFD166),
+        accent2: Color(0xFF4ADE80),
+        cardBg: Color(0x1CFFFFFF),
+        cardBorder: Color(0x36FFD166),
+        textPrimary: Colors.white,
+        textMuted: Color(0xCCFFF5EB),
+      );
     case 'peak-day':
       return kSharePalettes[1]; // Sunset Blaze
     case 'top-exercises':
