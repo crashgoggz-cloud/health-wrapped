@@ -216,6 +216,70 @@ void main() {
         tmpDir.deleteSync(recursive: true);
       }
     });
+
+    test('parallel multi-core parser crunches 365-day (525,600-row) ZIP rapidly with live progress', () async {
+      final tmpDir = Directory.systemTemp.createTempSync('hw_bench_test_');
+      try {
+        final zipPath = '${tmpDir.path}/takeout-525k.zip';
+        final archive = Archive();
+
+        // Build 365 daily minute-by-minute CSVs (1440 rows/day = 525,600 total rows; ~75% zeros)
+        var expectedSteps = 0;
+        final start = DateTime(2026, 1, 1);
+        for (var d = 0; d < 365; d++) {
+          final dt = start.add(Duration(days: d));
+          final y = dt.year;
+          final m = dt.month.toString().padLeft(2, '0');
+          final day = dt.day.toString().padLeft(2, '0');
+          final dk = '$y-$m-$day';
+          final sb = StringBuffer('timestamp,steps\n');
+          for (var min = 0; min < 1440; min++) {
+            final hr = (min ~/ 60).toString().padLeft(2, '0');
+            final mm = (min % 60).toString().padLeft(2, '0');
+            final s = (min >= 420 && min < 780) ? 25 : 0; // 360 active min * 25 = 9,000 steps/day
+            expectedSteps += s;
+            sb.write('${dk}T$hr:$mm:00Z,$s\n');
+          }
+          final bytes = utf8.encode(sb.toString());
+          archive.addFile(ArchiveFile(
+            'Takeout/Google Health/Physical Activity_GoogleData/Steps/steps_$dk.csv',
+            bytes.length,
+            bytes,
+          ));
+        }
+
+        File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive)!);
+
+        var progressCalls = 0;
+        var lastDone = 0;
+        var lastTotal = 0;
+
+        final sw = Stopwatch()..start();
+        final res = await parseFilesParallel(
+          [zipPath],
+          tmpDir.path,
+          onFileProgress: (done, total) {
+            progressCalls++;
+            lastDone = done;
+            lastTotal = total;
+          },
+        );
+        finalizeDataset(res.dataset);
+        sw.stop();
+
+        expect(res.dataset.daily.length, 365);
+        expect(lastTotal, 365);
+        expect(lastDone, 365);
+        expect(progressCalls, greaterThan(5));
+
+        final report = buildWrappedReport(res.dataset, selectedYear: '2026');
+        expect(report.totalSteps, expectedSteps);
+        // Should finish well under 10s even on constrained CI runners
+        expect(sw.elapsedMilliseconds, lessThan(10000));
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
   });
 
   group('Demo Dataset & UI Smoke Tests', () {

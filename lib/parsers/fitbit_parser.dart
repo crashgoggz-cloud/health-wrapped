@@ -12,6 +12,14 @@ List<dynamic>? _decodeList(String text) {
   }
 }
 
+bool _isZeroRaw(dynamic raw) {
+  if (raw == null || raw == 0 || raw == 0.0) return true;
+  if (raw is String && (raw == '0' || raw == '0.0' || raw == '0.00' || raw.isEmpty)) {
+    return true;
+  }
+  return false;
+}
+
 void parseFitbitStepsJson(String text, HealthDataset dataset) {
   final arr = _decodeList(text);
   if (arr == null || arr.isEmpty) return;
@@ -19,9 +27,12 @@ void parseFitbitStepsJson(String text, HealthDataset dataset) {
   final dailyTotals = <String, double>{};
   for (final item in arr) {
     if (item is! Map) continue;
+    final rawVal = item['value'];
+    if (_isZeroRaw(rawVal)) continue;
+    final v = toDoubleSafe(rawVal);
+    if (v <= 0) continue;
     final dk = toDateKey(item['dateTime']);
-    final v = toDoubleSafe(item['value']);
-    if (dk == null || v <= 0) continue;
+    if (dk == null) continue;
     dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
   }
 
@@ -44,9 +55,12 @@ void parseFitbitDistanceJson(String text, HealthDataset dataset) {
   final dailyTotals = <String, double>{};
   for (final item in arr) {
     if (item is! Map) continue;
+    final rawVal = item['value'];
+    if (_isZeroRaw(rawVal)) continue;
+    final v = toDoubleSafe(rawVal);
+    if (v <= 0) continue;
     final dk = toDateKey(item['dateTime']);
-    final v = toDoubleSafe(item['value']);
-    if (dk == null || v <= 0) continue;
+    if (dk == null) continue;
     dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
   }
 
@@ -75,9 +89,12 @@ void parseFitbitCaloriesJson(String text, HealthDataset dataset) {
   final dailyTotals = <String, double>{};
   for (final item in arr) {
     if (item is! Map) continue;
+    final rawVal = item['value'];
+    if (_isZeroRaw(rawVal)) continue;
+    final v = toDoubleSafe(rawVal);
+    if (v <= 0) continue;
     final dk = toDateKey(item['dateTime']);
-    final v = toDoubleSafe(item['value']);
-    if (dk == null || v <= 0) continue;
+    if (dk == null) continue;
     dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
   }
 
@@ -102,9 +119,12 @@ void parseFitbitActiveMinutesJson(String text, String fileName, HealthDataset da
   var added = 0;
   for (final item in arr) {
     if (item is! Map) continue;
+    final rawVal = item['value'];
+    if (_isZeroRaw(rawVal)) continue;
+    final v = toIntSafe(rawVal);
+    if (v <= 0) continue;
     final dk = toDateKey(item['dateTime']);
-    final v = toIntSafe(item['value']);
-    if (dk == null || v <= 0) continue;
+    if (dk == null) continue;
     dataset.ensureDay(dk).activeMinutes += v;
     added++;
   }
@@ -116,16 +136,22 @@ void parseFitbitActiveMinutesJson(String text, String fileName, HealthDataset da
 }
 
 void parseFitbitAzmCsv(String text, HealthDataset dataset) {
-  final rows = parseCsv(text);
-  if (rows.isEmpty) return;
+  if (text.isEmpty) return;
 
   final dailyTotals = <String, int>{};
-  for (final row in rows) {
-    final dk = toDateKey(row['date_time'] ?? row['timestamp'] ?? row['date']);
-    final mins = toIntSafe(row['total_minutes'] ?? row['active_zone_minutes'] ?? row['value']);
-    if (dk == null || mins <= 0) continue;
-    dailyTotals[dk] = (dailyTotals[dk] ?? 0) + mins;
-  }
+  scanFastTwoColumnCsv(
+    text,
+    dateCandidates: const ['date_time', 'timestamp', 'date'],
+    valueCandidates: const ['total_minutes', 'active_zone_minutes', 'value'],
+    onRow: (dateStr, valStr) {
+      if (isZeroOrEmptyValue(valStr)) return;
+      final mins = toIntSafe(valStr);
+      if (mins <= 0) return;
+      final dk = toDateKey(dateStr);
+      if (dk == null) return;
+      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + mins;
+    },
+  );
 
   for (final entry in dailyTotals.entries) {
     final day = dataset.ensureDay(entry.key);
@@ -248,9 +274,10 @@ void parseFitbitRestingHrJson(String text, HealthDataset dataset) {
   for (final item in arr) {
     if (item is! Map) continue;
     final valObj = item['value'];
-    final dk = toDateKey(item['dateTime'] ?? (valObj is Map ? valObj['date'] : null));
     final bpm = toDoubleSafe(valObj is Map ? valObj['value'] : valObj);
-    if (dk == null || bpm < 30 || bpm > 150) continue;
+    if (bpm < 30 || bpm > 150) continue;
+    final dk = toDateKey(item['dateTime'] ?? (valObj is Map ? valObj['date'] : null));
+    if (dk == null) continue;
     dataset.ensureDay(dk).restingHr.add(bpm);
     added++;
   }

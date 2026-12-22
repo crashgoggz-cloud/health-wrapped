@@ -69,6 +69,34 @@ class HealthDataset {
   DailyMetric ensureDay(String dateKey) {
     return daily.putIfAbsent(dateKey, () => DailyMetric(date: dateKey));
   }
+
+  /// Merges a worker Isolate's partial dataset into this dataset.
+  void mergeFrom(HealthDataset other) {
+    sources.addAll(other.sources);
+    filesParsed += other.filesParsed;
+
+    for (final entry in other.daily.entries) {
+      final src = entry.value;
+      final dst = ensureDay(entry.key);
+      // For steps/distance/calories from sharded per-day/per-month files:
+      // Distinct files on the same day (e.g. two shards) take max if daily summary or sum?
+      // Each single file already accumulates its own full day total before writing to `src`,
+      // and Google Health/Fitbit files are partitioned by day/month so max prevents double-counting
+      // between overlapping Fit + Fitbit sources on the same date!
+      if (src.steps > dst.steps) dst.steps = src.steps;
+      if (src.distanceM > dst.distanceM) dst.distanceM = src.distanceM;
+      if (src.calories > dst.calories) dst.calories = src.calories;
+      if (src.activeMinutes > dst.activeMinutes) dst.activeMinutes = src.activeMinutes;
+      if (src.heartPoints > dst.heartPoints) dst.heartPoints = src.heartPoints;
+      if (src.sleepMinutes > dst.sleepMinutes) dst.sleepMinutes = src.sleepMinutes;
+      if (src.restingHr.isNotEmpty) dst.restingHr.addAll(src.restingHr);
+      if (src.avgHr.isNotEmpty) dst.avgHr.addAll(src.avgHr);
+      if (src.weightKg.isNotEmpty) dst.weightKg.addAll(src.weightKg);
+    }
+
+    if (other.workouts.isNotEmpty) workouts.addAll(other.workouts);
+    if (other.sleepSessions.isNotEmpty) sleepSessions.addAll(other.sleepSessions);
+  }
 }
 
 class ParseProgress {
@@ -76,9 +104,13 @@ class ParseProgress {
     required this.stage,
     this.detail = '',
     required this.progress,
+    this.filesDone = 0,
+    this.filesTotal = 0,
   });
 
   final String stage;
   final String detail;
   final double progress; // 0.0 to 1.0
+  final int filesDone;
+  final int filesTotal;
 }

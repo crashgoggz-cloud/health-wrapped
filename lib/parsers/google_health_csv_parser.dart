@@ -17,31 +17,31 @@ String _col(Map<String, String> row, List<String> candidates) {
   return '';
 }
 
-/// Parses modern Google Health Takeout `_GoogleData` CSV files:
-///  - steps_YYYY-MM-DD.csv
-///  - distance_YYYY-MM-DD.csv
-///  - calories_YYYY-MM-DD.csv
-///  - daily_resting_heart_rate*.csv / resting_heart_rate*.csv
-///  - exercise*.csv
-///  - sleep*.csv
-///  - active_minutes*.csv / active_zone_minutes*.csv
+/// Parses modern Google Health Takeout `_GoogleData` CSV files using zero-Map fast scanning
+/// on high-volume minute-by-minute files (`steps`, `distance`, `calories`, `resting_heart_rate`, `active_minutes`).
 void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset) {
-  final rows = parseCsv(text);
-  if (rows.isEmpty) return;
+  if (text.isEmpty) return;
 
   final lowerPath = path.replaceAll('\\', '/').toLowerCase();
   final base = lowerPath.split('/').last;
   final sourceLabel = lowerPath.contains('fitbit') ? 'Fitbit' : 'Google Health';
 
-  // 1. Steps CSV
+  // 1. Steps CSV (fast zero-allocation scanner)
   if (base.contains('step') || lowerPath.contains('/steps/')) {
     final dailyTotals = <String, double>{};
-    for (final r in rows) {
-      final dk = toDateKey(_col(r, ['timestamp', 'datetime', 'date_time', 'start_time', 'start time', 'date']));
-      final v = toDoubleSafe(_col(r, ['steps', 'step count', 'step_count', 'count', 'value']));
-      if (dk == null || v <= 0) continue;
-      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-    }
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'start_time', 'start time', 'date'],
+      valueCandidates: const ['steps', 'step count', 'step_count', 'count', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toDoubleSafe(valStr);
+        if (v <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
+      },
+    );
     if (dailyTotals.isNotEmpty) {
       for (final e in dailyTotals.entries) {
         final day = dataset.ensureDay(e.key);
@@ -53,15 +53,22 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     return;
   }
 
-  // 2. Distance CSV
+  // 2. Distance CSV (fast zero-allocation scanner)
   if (base.contains('distance') || lowerPath.contains('/distance/')) {
     final dailyTotals = <String, double>{};
-    for (final r in rows) {
-      final dk = toDateKey(_col(r, ['timestamp', 'datetime', 'date_time', 'start_time', 'date']));
-      final v = toDoubleSafe(_col(r, ['distance (m)', 'distance_meters', 'distance', 'value']));
-      if (dk == null || v <= 0) continue;
-      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-    }
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'start_time', 'date'],
+      valueCandidates: const ['distance (m)', 'distance_meters', 'distance', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toDoubleSafe(valStr);
+        if (v <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
+      },
+    );
     if (dailyTotals.isNotEmpty) {
       for (final e in dailyTotals.entries) {
         final day = dataset.ensureDay(e.key);
@@ -79,15 +86,22 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     return;
   }
 
-  // 3. Calories CSV
+  // 3. Calories CSV (fast zero-allocation scanner)
   if (base.contains('calor') || lowerPath.contains('/calories/')) {
     final dailyTotals = <String, double>{};
-    for (final r in rows) {
-      final dk = toDateKey(_col(r, ['timestamp', 'datetime', 'date_time', 'start_time', 'date']));
-      final v = toDoubleSafe(_col(r, ['calories (kcal)', 'calories_burned', 'calories', 'energy', 'value']));
-      if (dk == null || v <= 0) continue;
-      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-    }
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'start_time', 'date'],
+      valueCandidates: const ['calories (kcal)', 'calories_burned', 'calories', 'energy', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toDoubleSafe(valStr);
+        if (v <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
+      },
+    );
     if (dailyTotals.isNotEmpty) {
       for (final e in dailyTotals.entries) {
         final day = dataset.ensureDay(e.key);
@@ -99,16 +113,23 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     return;
   }
 
-  // 4. Resting Heart Rate CSV
+  // 4. Resting Heart Rate CSV (fast zero-allocation scanner)
   if (base.contains('resting_heart_rate') || lowerPath.contains('resting heart rate')) {
     var added = 0;
-    for (final r in rows) {
-      final dk = toDateKey(_col(r, ['timestamp', 'datetime', 'date_time', 'date']));
-      final bpm = toDoubleSafe(_col(r, ['beats per minute', 'beats_per_minute', 'bpm', 'resting_heart_rate', 'value']));
-      if (dk == null || bpm < 30 || bpm > 150) continue;
-      dataset.ensureDay(dk).restingHr.add(bpm);
-      added++;
-    }
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['beats per minute', 'beats_per_minute', 'bpm', 'resting_heart_rate', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final bpm = toDoubleSafe(valStr);
+        if (bpm < 30 || bpm > 150) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dataset.ensureDay(dk).restingHr.add(bpm);
+        added++;
+      },
+    );
     if (added > 0) {
       dataset.sources.add(sourceLabel);
       dataset.filesParsed++;
@@ -116,8 +137,40 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     return;
   }
 
-  // 5. Exercise / Workouts CSV
+  // 5. Active Minutes / Heart Points CSV (fast zero-allocation scanner)
+  if (base.contains('active') || base.contains('move_minutes') || base.contains('heart_points')) {
+    final dailyTotals = <String, int>{};
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['total_minutes', 'active_zone_minutes', 'active_minutes', 'minutes', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toIntSafe(valStr);
+        if (v <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
+      },
+    );
+    if (dailyTotals.isNotEmpty) {
+      for (final e in dailyTotals.entries) {
+        final day = dataset.ensureDay(e.key);
+        if (e.value > day.activeMinutes) day.activeMinutes = e.value;
+        if (base.contains('zone') || base.contains('heart')) {
+          if (e.value > day.heartPoints) day.heartPoints = e.value;
+        }
+      }
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 6. Exercise / Workouts CSV (smaller multi-column files -> full RFC-4180 parser)
   if (base.contains('exercise') || base.contains('workout') || lowerPath.contains('/exercise/')) {
+    final rows = parseCsv(text);
+    if (rows.isEmpty) return;
     var added = 0;
     for (final r in rows) {
       final rawType = _col(r, ['activity_type', 'activity_name', 'exercise_type', 'activity', 'sport', 'title', 'name']);
@@ -172,8 +225,10 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     return;
   }
 
-  // 6. Sleep CSV
+  // 7. Sleep CSV
   if (base.contains('sleep') || lowerPath.contains('/sleep')) {
+    final rows = parseCsv(text);
+    if (rows.isEmpty) return;
     var added = 0;
     if (base.contains('sleep_score')) {
       for (final r in rows) {
@@ -225,29 +280,6 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
       dataset.sources.add(sourceLabel);
       dataset.filesParsed++;
     }
-    return;
-  }
-
-  // 7. Active Minutes / Heart Points CSV
-  if (base.contains('active') || base.contains('move_minutes') || base.contains('heart_points')) {
-    final dailyTotals = <String, int>{};
-    for (final r in rows) {
-      final dk = toDateKey(_col(r, ['timestamp', 'datetime', 'date_time', 'date']));
-      final v = toIntSafe(_col(r, ['total_minutes', 'active_zone_minutes', 'active_minutes', 'minutes', 'value']));
-      if (dk == null || v <= 0) continue;
-      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-    }
-    if (dailyTotals.isNotEmpty) {
-      for (final e in dailyTotals.entries) {
-        final day = dataset.ensureDay(e.key);
-        if (e.value > day.activeMinutes) day.activeMinutes = e.value;
-        if (base.contains('zone') || base.contains('heart')) {
-          if (e.value > day.heartPoints) day.heartPoints = e.value;
-        }
-      }
-      dataset.sources.add(sourceLabel);
-      dataset.filesParsed++;
-    }
   }
 }
 
@@ -276,9 +308,6 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
 
   for (final p in points) {
     if (p is! Map) continue;
-    final dk = toDateKey(p['startTimeNanos'] ?? p['endTimeNanos']);
-    if (dk == null) continue;
-
     final vals = p['fitValue'] ?? p['value'];
     if (vals is! List || vals.isEmpty) continue;
     final first = vals.first;
@@ -286,6 +315,9 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
     final inner = first['value'] is Map ? first['value'] as Map : first;
     final numVal = toDoubleSafe(inner['intVal'] ?? inner['fpVal']);
     if (numVal <= 0) continue;
+
+    final dk = toDateKey(p['startTimeNanos'] ?? p['endTimeNanos']);
+    if (dk == null) continue;
 
     if (isHr) {
       if (numVal > 30 && numVal < 220) {

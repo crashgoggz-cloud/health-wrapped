@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +9,21 @@ import '../parsers/takeout_importer.dart';
 import '../services/demo_dataset.dart';
 import '../theme/wrapped_palettes.dart';
 import 'wrapped_story_screen.dart';
+
+const List<String> _kPizzaJokes = [
+  'Why did the runner open a pizzeria? Best dough-to-distance ratio in town.',
+  'Converting your steps into pepperoni slices… in crust we trust.',
+  'What’s a marathoner’s favorite pizza? Extra pace, hold the cramps.',
+  'Slicing through your Takeout faster than a pizza cutter on Friday night…',
+  'Why did the cheese go to the gym? To get shredded.',
+  'Two things that never let you down: a long step streak and a hot margherita.',
+  'Why don’t pizzas ever skip leg day? They’re already well-rounded.',
+  'Running late counts as cardio — especially if the pizza just arrived.',
+  'Crunching steps, reps, and stuffed crusts (mostly steps).',
+  'Measuring your year in marathons… and slices officially earned.',
+  'My fitness plan? Turn cardio directly into calzones.',
+  'Preheating the oven for your 1080×1920 Story cards…',
+];
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,6 +36,29 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isParsing = false;
   ParseProgress _progress = const ParseProgress(stage: '', progress: 0);
   String? _error;
+
+  Timer? _jokeTimer;
+  int _jokeIndex = 0;
+
+  @override
+  void dispose() {
+    _jokeTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startPizzaJokes() {
+    _jokeTimer?.cancel();
+    _jokeIndex = Random().nextInt(_kPizzaJokes.length);
+    _jokeTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
+      if (!mounted || !_isParsing) return;
+      setState(() => _jokeIndex = (_jokeIndex + 1) % _kPizzaJokes.length);
+    });
+  }
+
+  void _stopPizzaJokes() {
+    _jokeTimer?.cancel();
+    _jokeTimer = null;
+  }
 
   Future<void> _pickAndImportFiles() async {
     setState(() => _error = null);
@@ -38,12 +79,13 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
+      _startPizzaJokes();
       setState(() {
         _isParsing = true;
         _progress = const ParseProgress(
           stage: 'Opening Takeout archive…',
           detail: 'All processing runs locally on your phone',
-          progress: 0.1,
+          progress: 0.05,
         );
       });
 
@@ -54,6 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       );
 
+      _stopPizzaJokes();
       if (!mounted) return;
       setState(() => _isParsing = false);
 
@@ -63,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     } catch (e) {
+      _stopPizzaJokes();
       if (!mounted) return;
       setState(() {
         _isParsing = false;
@@ -222,6 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            _FormatChip('Google Health Takeout'),
                             _FormatChip('Google Fit Takeout'),
                             _FormatChip('Fitbit Takeout'),
                             _FormatChip('Health Connect .zip'),
@@ -276,6 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         border: Border.all(color: const Color(0xFFFF4D6D).withAlpha(128)),
                       ),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Icon(Icons.error_outline_rounded, color: Color(0xFFFF4D6D)),
                           const SizedBox(width: 10),
@@ -317,9 +363,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           _HowToStep(
                             num: '1',
-                            title: 'Google Fit or Fitbit Takeout',
+                            title: 'Google Health, Fit, or Fitbit Takeout',
                             body:
-                                'Visit takeout.google.com, click "Deselect all", check Fit and/or Fitbit, and export as a .zip file to your phone.',
+                                'Visit takeout.google.com, click "Deselect all", check Google Health, Fit, and/or Fitbit, and export as a .zip file to your phone.',
                           ),
                           SizedBox(height: 10),
                           _HowToStep(
@@ -344,12 +390,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Background parsing overlay
+          // Live multi-core parsing overlay with file counter + pizza jokes
           if (_isParsing)
             Container(
-              color: Colors.black.withAlpha(214),
+              color: Colors.black.withAlpha(218),
               alignment: Alignment.center,
-              padding: const EdgeInsets.all(32),
+              padding: const EdgeInsets.all(28),
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
@@ -361,33 +407,61 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CircularProgressIndicator(color: Color(0xFFC8FF00)),
-                    const SizedBox(height: 20),
+                    const Text('🍕', style: TextStyle(fontSize: 40)),
+                    const SizedBox(height: 14),
                     Text(
                       _progress.stage,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                     if (_progress.detail.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       Text(
                         _progress.detail,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white60, fontSize: 13),
+                        style: const TextStyle(
+                          color: Color(0xFF00F5D4),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: LinearProgressIndicator(
                         value: _progress.progress > 0 ? _progress.progress : null,
-                        minHeight: 7,
+                        minHeight: 8,
                         backgroundColor: Colors.white12,
                         valueColor: const AlwaysStoppedAnimation(Color(0xFFC8FF00)),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: Text(
+                          _kPizzaJokes[_jokeIndex],
+                          key: ValueKey(_jokeIndex),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                            height: 1.38,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
                       ),
                     ),
                   ],
