@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/health_dataset.dart';
 import 'fitbit_parser.dart';
 import 'google_fit_parser.dart';
+import 'google_health_csv_parser.dart';
 import 'health_connect_parser.dart';
 
 enum HealthFileKind {
@@ -16,6 +17,7 @@ enum HealthFileKind {
   gfitPerDayCsv(3),
   gfitSessionJson(2),
   gfitTcx(2),
+  gfitAllDataJson(4),
   fitbitStepsJson(2),
   fitbitExerciseJson(1),
   fitbitSleepJson(2),
@@ -24,7 +26,7 @@ enum HealthFileKind {
   fitbitRhrJson(2),
   fitbitActiveMinJson(2),
   fitbitAzmCsv(2),
-  fitbitCsv(2);
+  googleHealthCsv(2);
 
   const HealthFileKind(this.priority);
   final int priority;
@@ -40,13 +42,23 @@ HealthFileKind? classifyHealthFile(String path) {
   final base = lower.split('/').last;
   if (base.isEmpty || base.startsWith('.')) return null;
 
+  // Skip obvious media / non-health extensions immediately
+  if (!base.endsWith('.csv') &&
+      !base.endsWith('.json') &&
+      !base.endsWith('.tcx') &&
+      !base.endsWith('.db') &&
+      !base.endsWith('.sqlite')) {
+    return null;
+  }
+
   // Health Connect SQLite DB
-  if (base.endsWith('.db') && (lower.contains('health') || base.contains('health_connect'))) {
+  if (base.endsWith('.db') || base.endsWith('.sqlite')) {
     return HealthFileKind.hcSqlite;
   }
 
-  // Google Fit Daily Activity Summary CSV
+  // Google Fit Daily Activity Summary CSV (supports both "Daily activity metrics.csv" & "Daily Summaries.csv")
   if (base == 'daily activity metrics.csv' ||
+      base == 'daily summaries.csv' ||
       (lower.contains('daily activity metrics') &&
           base.endsWith('.csv') &&
           !RegExp(r'^\d{4}-\d{2}-\d{2}\.csv$').hasMatch(base))) {
@@ -69,37 +81,87 @@ HealthFileKind? classifyHealthFile(String path) {
     return HealthFileKind.gfitTcx;
   }
 
-  // Fitbit JSON exports
+  // Google Fit All Data raw/derived JSONs (step_count, distance, calories, heart_rate)
+  if (base.endsWith('.json') &&
+      (base.startsWith('derived_com.google.') || base.startsWith('raw_com.google.')) &&
+      (base.contains('step_count') ||
+          base.contains('distance') ||
+          base.contains('calories') ||
+          base.contains('heart_rate'))) {
+    return HealthFileKind.gfitAllDataJson;
+  }
+
+  // Fitbit / Google Health JSON exports (both hyphen "-" and underscore "_" styles)
   if (base.endsWith('.json')) {
-    if (RegExp(r'^steps-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitStepsJson;
-    if (RegExp(r'^exercise-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitExerciseJson;
-    if (RegExp(r'^sleep-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitSleepJson;
-    if (RegExp(r'^distance-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitDistanceJson;
-    if (RegExp(r'^calories-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitCaloriesJson;
-    if (RegExp(r'^resting_heart_rate-.*\.json$').hasMatch(base)) return HealthFileKind.fitbitRhrJson;
-    if (RegExp(r'^(moderately|very)_active_minutes-.*\.json$').hasMatch(base)) {
+    if (RegExp(r'^(activities[-_])?steps[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitStepsJson;
+    }
+    if (RegExp(r'^exercise[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitExerciseJson;
+    }
+    if (RegExp(r'^sleep[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitSleepJson;
+    }
+    if (RegExp(r'^(activities[-_])?distance[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitDistanceJson;
+    }
+    if (RegExp(r'^(activities[-_])?calories[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitCaloriesJson;
+    }
+    if (RegExp(r'^resting[-_]heart[-_]rate[-_].*\.json$').hasMatch(base)) {
+      return HealthFileKind.fitbitRhrJson;
+    }
+    if (RegExp(r'^(moderately|very)[-_]active[-_]minutes[-_].*\.json$').hasMatch(base)) {
       return HealthFileKind.fitbitActiveMinJson;
     }
   }
 
-  // Fitbit CSV exports
+  // Modern Google Health `_GoogleData` & Fitbit CSV exports
   if (base.endsWith('.csv')) {
     if (base.contains('active_zone_minutes')) return HealthFileKind.fitbitAzmCsv;
-    if (base.contains('sleep_score')) return HealthFileKind.fitbitCsv;
-    if (lower.contains('fitbit') && base.contains('step')) return HealthFileKind.fitbitCsv;
+    if (base.contains('step') ||
+        base.contains('distance') ||
+        base.contains('calor') ||
+        base.contains('exercise') ||
+        base.contains('workout') ||
+        base.contains('sleep') ||
+        base.contains('resting_heart_rate') ||
+        base.contains('active_minutes') ||
+        base.contains('move_minutes') ||
+        base.contains('heart_points') ||
+        lower.contains('_googledata/') ||
+        lower.contains('google health/')) {
+      // Skip massive high-frequency non-resting heart_rate CSVs unless resting_heart_rate
+      if (base.contains('heart_rate') && !base.contains('resting')) {
+        return null;
+      }
+      return HealthFileKind.googleHealthCsv;
+    }
   }
 
   return null;
 }
 
 class IsolateParseResult {
-  IsolateParseResult(this.dataset, this.extractedDbPaths, this.directDbPaths);
+  IsolateParseResult(
+    this.dataset,
+    this.extractedDbPaths,
+    this.directDbPaths,
+    this.sampleEntries,
+  );
   final HealthDataset dataset;
   final List<String> extractedDbPaths; // Temp files to clean up after sqflite read
   final List<String> directDbPaths;
+  final List<String> sampleEntries; // Diagnostic sample paths if nothing matched
 }
 
-void _dispatchText(HealthFileKind kind, String text, String baseName, HealthDataset dataset) {
+void _dispatchText(
+  HealthFileKind kind,
+  String text,
+  String fullPath,
+  String baseName,
+  HealthDataset dataset,
+) {
   switch (kind) {
     case HealthFileKind.gfitDailySummaryCsv:
       parseGoogleFitDailySummaryCsv(text, dataset);
@@ -109,6 +171,8 @@ void _dispatchText(HealthFileKind kind, String text, String baseName, HealthData
       parseGoogleFitSessionJson(text, dataset);
     case HealthFileKind.gfitTcx:
       parseGoogleFitTcx(text, dataset);
+    case HealthFileKind.gfitAllDataJson:
+      parseGoogleFitAllDataJson(text, baseName, dataset);
     case HealthFileKind.fitbitStepsJson:
       parseFitbitStepsJson(text, dataset);
     case HealthFileKind.fitbitExerciseJson:
@@ -125,8 +189,8 @@ void _dispatchText(HealthFileKind kind, String text, String baseName, HealthData
       parseFitbitActiveMinutesJson(text, baseName, dataset);
     case HealthFileKind.fitbitAzmCsv:
       parseFitbitAzmCsv(text, dataset);
-    case HealthFileKind.fitbitCsv:
-      parseFitbitGenericCsv(text, baseName, dataset);
+    case HealthFileKind.googleHealthCsv:
+      parseGoogleHealthMetricCsv(text, fullPath, dataset);
     case HealthFileKind.hcSqlite:
       break;
   }
@@ -137,6 +201,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
   final dataset = HealthDataset();
   final extractedDbPaths = <String>[];
   final directDbPaths = <String>[];
+  final sampleEntries = <String>[];
   var dbCounter = 0;
 
   for (final path in filePaths) {
@@ -148,6 +213,9 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
         final matched = <({ArchiveFile file, HealthFileKind kind})>[];
         for (final entry in archive.files) {
           if (!entry.isFile) continue;
+          if (sampleEntries.length < 6 && !entry.name.contains('__MACOSX/')) {
+            sampleEntries.add(entry.name);
+          }
           final kind = classifyHealthFile(entry.name);
           if (kind != null) {
             matched.add((file: entry, kind: kind));
@@ -158,7 +226,11 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
         final hasSummary = matched.any((m) => m.kind == HealthFileKind.gfitDailySummaryCsv);
 
         for (final item in matched) {
-          if (hasSummary && item.kind == HealthFileKind.gfitPerDayCsv) continue;
+          if (hasSummary &&
+              (item.kind == HealthFileKind.gfitPerDayCsv ||
+                  item.kind == HealthFileKind.gfitAllDataJson)) {
+            continue;
+          }
           final entry = item.file;
           final baseName = entry.name.replaceAll('\\', '/').split('/').last;
 
@@ -172,7 +244,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
             } else {
               final bytes = entry.content as List<int>;
               final text = utf8.decode(bytes, allowMalformed: true);
-              _dispatchText(item.kind, text, baseName, dataset);
+              _dispatchText(item.kind, text, entry.name, baseName, dataset);
             }
           } catch (_) {
             // Skip malformed individual files without aborting the whole archive
@@ -182,6 +254,9 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
         input.closeSync();
       }
     } else {
+      if (sampleEntries.length < 6) {
+        sampleEntries.add(path.replaceAll('\\', '/').split('/').last);
+      }
       final kind = classifyHealthFile(path);
       if (kind == null) continue;
       if (kind == HealthFileKind.hcSqlite) {
@@ -190,7 +265,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
         try {
           final text = File(path).readAsStringSync();
           final baseName = path.replaceAll('\\', '/').split('/').last;
-          _dispatchText(kind, text, baseName, dataset);
+          _dispatchText(kind, text, path, baseName, dataset);
         } catch (_) {
           // ignore unreadable file
         }
@@ -198,7 +273,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
     }
   }
 
-  return IsolateParseResult(dataset, extractedDbPaths, directDbPaths);
+  return IsolateParseResult(dataset, extractedDbPaths, directDbPaths, sampleEntries);
 }
 
 void finalizeDataset(HealthDataset dataset) {
@@ -309,8 +384,11 @@ Future<HealthDataset> importTakeoutFiles(
   finalizeDataset(dataset);
 
   if (dataset.daily.isEmpty && dataset.workouts.isEmpty) {
+    final preview = result.sampleEntries.isEmpty
+        ? ''
+        : '\n\nFiles seen inside archive:\n• ${result.sampleEntries.take(5).join('\n• ')}';
     throw Exception(
-      'No supported Google Fit, Fitbit, or Health Connect records were found in the selected file(s).',
+      'No supported Google Fit, Google Health, Fitbit, or Health Connect records were found.$preview',
     );
   }
 

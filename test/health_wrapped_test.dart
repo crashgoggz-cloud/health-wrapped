@@ -174,6 +174,48 @@ void main() {
         tmpDir.deleteSync(recursive: true);
       }
     });
+
+    test('parses modern Google Health _GoogleData CSV structure inside Takeout zip', () {
+      final tmpDir = Directory.systemTemp.createTempSync('hw_ghealth_test_');
+      try {
+        final zipPath = '${tmpDir.path}/takeout-google-health.zip';
+        final archive = Archive();
+
+        const stepsCsv = 'timestamp,steps\n2026-06-10T08:00:00Z,4200\n2026-06-10T18:00:00Z,7300\n';
+        const rhrCsv = 'timestamp,beats per minute\n2026-06-10T00:00:00Z,55\n';
+        const exCsv = 'activity_type,start_time,end_time,duration_minutes,calories_burned,distance\n'
+            'Running,2026-06-10T07:00:00Z,2026-06-10T07:45:00Z,45,490,7.5\n';
+
+        archive.addFile(ArchiveFile(
+          'Takeout/Google Health/Physical Activity_GoogleData/Steps/steps_2026-06-10.csv',
+          stepsCsv.length,
+          utf8.encode(stepsCsv),
+        ));
+        archive.addFile(ArchiveFile(
+          'Takeout/Google Health/Physical Activity_GoogleData/Daily Resting Heart Rate/daily_resting_heart_rate.csv',
+          rhrCsv.length,
+          utf8.encode(rhrCsv),
+        ));
+        archive.addFile(ArchiveFile(
+          'Takeout/Google Health/Health Fitness Data_GoogleData/Exercise/exercise_2026-06.csv',
+          exCsv.length,
+          utf8.encode(exCsv),
+        ));
+
+        File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive)!);
+
+        final parsed = parseFilesSync([zipPath], tmpDir.path);
+        finalizeDataset(parsed.dataset);
+        final report = buildWrappedReport(parsed.dataset, selectedYear: '2026');
+
+        expect(report.sources, contains('Google Health'));
+        expect(report.totalSteps, 11500);
+        expect(report.avgRestingHr, 55);
+        expect(report.topExercises.first.name, 'Running');
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
   });
 
   group('Demo Dataset & UI Smoke Tests', () {
