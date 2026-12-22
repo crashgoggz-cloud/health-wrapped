@@ -12,9 +12,38 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val galleryChannel = "com.healthwrapped.app/gallery"
+    private val appInfoChannel = "com.healthwrapped.app/app_info"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, appInfoChannel)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getAppVersion") {
+                    try {
+                        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.getPackageInfo(
+                                packageName,
+                                android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getPackageInfo(packageName, 0)
+                        }
+                        val versionName = pkgInfo.versionName ?: "1.0.0"
+                        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            pkgInfo.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pkgInfo.versionCode.toLong()
+                        }
+                        result.success("v$versionName (rev $versionCode)")
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, galleryChannel)
             .setMethodCallHandler { call, result ->
                 if (call.method == "saveImage") {

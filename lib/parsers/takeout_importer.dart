@@ -296,13 +296,28 @@ void _workerEntry(_WorkerRequest req) {
   req.sendPort.send(_WorkerResult(dataset, extractedDbs));
 }
 
+class _WorkPlan {
+  const _WorkPlan({
+    required this.zipItems,
+    required this.looseItems,
+    required this.directDbPaths,
+    required this.sampleEntries,
+  });
+
+  final List<_ZipWorkItem> zipItems;
+  final List<_LooseWorkItem> looseItems;
+  final List<String> directDbPaths;
+  final List<String> sampleEntries;
+}
+
+/// Top-level wrapper so Isolate.run ONLY captures `filePaths` (never callbacks/Timers/State).
+Future<_WorkPlan> _planWorkInIsolate(List<String> filePaths) {
+  final pathsCopy = List<String>.of(filePaths);
+  return Isolate.run(() => _planWorkSync(pathsCopy));
+}
+
 /// Scans ZIP central directories & loose file paths and builds filtered work lists.
-({
-  List<_ZipWorkItem> zipItems,
-  List<_LooseWorkItem> looseItems,
-  List<String> directDbPaths,
-  List<String> sampleEntries,
-}) _planWorkSync(List<String> filePaths) {
+_WorkPlan _planWorkSync(List<String> filePaths) {
   final zipItems = <_ZipWorkItem>[];
   final looseItems = <_LooseWorkItem>[];
   final directDbPaths = <String>[];
@@ -350,7 +365,7 @@ void _workerEntry(_WorkerRequest req) {
 
   zipItems.sort((a, b) => a.kind.priority.compareTo(b.kind.priority));
 
-  return (
+  return _WorkPlan(
     zipItems: zipItems,
     looseItems: looseItems,
     directDbPaths: directDbPaths,
@@ -411,7 +426,7 @@ Future<IsolateParseResult> parseFilesParallel(
   String tempDirPath, {
   void Function(int done, int total)? onFileProgress,
 }) async {
-  final plan = await Isolate.run(() => _planWorkSync(filePaths));
+  final plan = await _planWorkInIsolate(filePaths);
   final totalFiles = plan.zipItems.length + plan.looseItems.length;
 
   if (totalFiles == 0) {

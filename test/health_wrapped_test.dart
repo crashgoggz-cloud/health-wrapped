@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -253,17 +254,20 @@ void main() {
         var progressCalls = 0;
         var lastDone = 0;
         var lastTotal = 0;
+        // Capture a live Timer in onFileProgress to verify Isolate.run never leaks UI closures!
+        final dummyTimer = Timer(const Duration(seconds: 30), () {});
 
         final sw = Stopwatch()..start();
         final res = await parseFilesParallel(
           [zipPath],
           tmpDir.path,
           onFileProgress: (done, total) {
-            progressCalls++;
+            if (dummyTimer.isActive) progressCalls++;
             lastDone = done;
             lastTotal = total;
           },
         );
+        dummyTimer.cancel();
         finalizeDataset(res.dataset);
         sw.stop();
 

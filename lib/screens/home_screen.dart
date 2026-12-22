@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/health_dataset.dart';
 import '../parsers/takeout_importer.dart';
@@ -33,12 +34,33 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
+  static const String _fallbackRev = 'v1.0.4 (rev 5)';
+
   bool _isParsing = false;
   ParseProgress _progress = const ParseProgress(stage: '', progress: 0);
   String? _error;
+  String _revLabel = _fallbackRev;
 
   Timer? _jokeTimer;
   int _jokeIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final v = await _appInfoChannel.invokeMethod<String>('getAppVersion');
+      if (mounted && v != null && v.isNotEmpty) {
+        setState(() => _revLabel = v);
+      }
+    } catch (_) {
+      // Uses _fallbackRev in unit tests or non-Android environments
+    }
+  }
 
   @override
   void dispose() {
@@ -382,6 +404,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 'Pick the downloaded .zip above. Your data never leaves your phone until you tap Share to Instagram.',
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+                  Center(
+                    child: Text(
+                      'Health Wrapped · $_revLabel',
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
                       ),
                     ),
                   ),
