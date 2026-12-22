@@ -117,22 +117,28 @@ class ShareableStoryCard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'HEALTH WRAPPED',
-              style: TextStyle(
-                color: palette.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 2.2,
+            Flexible(
+              child: Text(
+                'HEALTH WRAPPED',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.8,
+                ),
               ),
             ),
+            const SizedBox(width: 8),
             Text(
               report.labelYear,
+              maxLines: 1,
               style: TextStyle(
                 color: palette.textPrimary,
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
+                letterSpacing: 1.0,
               ),
             ),
           ],
@@ -147,31 +153,44 @@ class ShareableStoryCard extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: palette.accent, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 7),
-            Text(
-              'HEALTH WRAPPED',
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.4,
+        Flexible(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: palette.accent, shape: BoxShape.circle),
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'HEALTH WRAPPED',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        Text(
-          '${report.labelYear} · #HealthWrapped',
-          style: TextStyle(
-            color: palette.textMuted,
-            fontSize: 10,
-            fontWeight: FontWeight.w500,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            '${report.labelYear} · #HealthWrapped',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: palette.textMuted,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],
