@@ -41,6 +41,7 @@ jobs:
         run: |
           if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
             mkdir -p /tmp/gw
+            touch /tmp/gw/settings.gradle
             gradle -p /tmp/gw wrapper --gradle-version 8.7
             cp /tmp/gw/gradlew android/gradlew
             cp /tmp/gw/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
