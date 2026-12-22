@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dynamic pulse/wave ribbon -->
+    <path
+        android:pathData="M24,58 L38,58 L46,35 L56,74 L65,46 L72,58 L84,58"
+        android:strokeWidth="6.5"
+        android:strokeColor="#C8FF00"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00F5D4"
+        android:pathData="M84,58m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

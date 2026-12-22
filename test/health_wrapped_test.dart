@@ -1,0 +1,220 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:health_wrapped/models/health_dataset.dart';
+import 'package:health_wrapped/parsers/fitbit_parser.dart';
+import 'package:health_wrapped/parsers/google_fit_parser.dart';
+import 'package:health_wrapped/parsers/takeout_importer.dart';
+import 'package:health_wrapped/screens/home_screen.dart';
+import 'package:health_wrapped/services/demo_dataset.dart';
+import 'package:health_wrapped/services/wrapped_analytics.dart';
+import 'package:health_wrapped/theme/wrapped_palettes.dart';
+import 'package:health_wrapped/widgets/shareable_story_card.dart';
+
+void main() {
+  group('Google Fit Takeout Parsers', () {
+    test('parses Daily activity metrics CSV, Sessions JSON, and TCX with deduplication', () {
+      final ds = HealthDataset();
+
+      const dailyCsv = '''Date,Move Minutes count,Calories (kcal),Distance (m),Heart Points,Average heart rate (bpm),Step count
+2026-07-17,45,2100.5,6400.2,28,72,8400
+2026-07-18,120,3150.0,19200.0,85,84,24500
+2026-07-19,50,2200.0,7100.0,32,70,9200
+''';
+      parseGoogleFitDailySummaryCsv(dailyCsv, ds);
+
+      const sessionJson = '''{
+        "fitnessActivity": "running",
+        "startTime": "2026-07-18T07:30:00Z",
+        "endTime": "2026-07-18T08:15:00Z",
+        "duration": "2700s",
+        "aggregate": [
+          {"metricName": "com.google.calories.expended", "floatValue": 480.0},
+          {"metricName": "com.google.distance.delta", "floatValue": 7800.0}
+        ]
+      }''';
+      parseGoogleFitSessionJson(sessionJson, ds);
+
+      // Same workout also present in TCX (within 1 min) -> should deduplicate & merge HR
+      const tcxXml = '''<?xml version="1.0" encoding="UTF-8"?>
+      <TrainingCenterDatabase>
+        <Activities>
+          <Activity Sport="Running">
+            <Id>2026-07-18T07:30:30Z</Id>
+            <Lap StartTime="2026-07-18T07:30:30Z">
+              <TotalTimeSeconds>2700</TotalTimeSeconds>
+              <DistanceMeters>7850</DistanceMeters>
+              <Calories>475</Calories>
+              <AverageHeartRateBpm><Value>156</Value></AverageHeartRateBpm>
+              <MaximumHeartRateBpm><Value>178</Value></MaximumHeartRateBpm>
+            </Lap>
+          </Activity>
+        </Activities>
+      </TrainingCenterDatabase>''';
+      parseGoogleFitTcx(tcxXml, ds);
+
+      finalizeDataset(ds);
+
+      expect(ds.sources, contains('Google Fit'));
+      expect(ds.daily.length, 3);
+      expect(ds.workouts.length, 1);
+      expect(ds.workouts.first.name, 'Running');
+      expect(ds.workouts.first.avgHr, 156);
+      expect(ds.workouts.first.calories, 480);
+
+      final report = buildWrappedReport(ds, selectedYear: '2026');
+      expect(report.totalSteps, 42100);
+      expect(report.peakStepDay?.date, '2026-07-18');
+      expect(report.peakStepDay?.steps, 24500);
+      expect(report.streak.length, 3);
+      expect(report.topExercises.first.name, 'Running');
+    });
+  });
+
+  group('Fitbit Takeout Parsers', () {
+    test('parses steps, exercise, sleep, resting HR, and AZM CSV', () {
+      final ds = HealthDataset();
+
+      parseFitbitStepsJson(
+        '''[
+          {"dateTime": "05/10/26 08:00:00", "value": "3200"},
+          {"dateTime": "05/10/26 12:00:00", "value": "5100"},
+          {"dateTime": "05/11/26 09:00:00", "value": "12400"}
+        ]''',
+        ds,
+      );
+
+      parseFitbitExerciseJson(
+        '''[
+          {
+            "logId": 99123,
+            "activityName": "Rowing",
+            "startTime": "05/10/26 07:15:00",
+            "activeDuration": 2400000,
+            "calories": 420,
+            "distance": 8.5,
+            "distanceUnit": "Kilometer",
+            "averageHeartRate": 148
+          }
+        ]''',
+        ds,
+      );
+
+      parseFitbitSleepJson(
+        '''[
+          {
+            "dateOfSleep": "2026-05-10",
+            "startTime": "2026-05-09T23:00:00.000",
+            "minutesAsleep": 450,
+            "efficiency": 91
+          }
+        ]''',
+        ds,
+      );
+
+      parseFitbitRestingHrJson(
+        '''[
+          {"dateTime": "05/10/26 00:00:00", "value": {"date": "05/10/26", "value": 54.0}}
+        ]''',
+        ds,
+      );
+
+      parseFitbitAzmCsv(
+        '''date_time,total_minutes
+2026-05-10T07:15:00,38
+''',
+        ds,
+      );
+
+      finalizeDataset(ds);
+      final report = buildWrappedReport(ds, selectedYear: '2026');
+
+      expect(report.sources, contains('Fitbit'));
+      expect(report.totalSteps, 20700);
+      expect(report.peakStepDay?.date, '2026-05-11');
+      expect(report.topExercises.first.name, 'Rowing');
+      expect(report.sleep.avgHours, 7.5);
+      expect(report.avgRestingHr, 54);
+      expect(report.totalHeartPoints, 38);
+    });
+  });
+
+  group('Streaming ZIP Takeout Importer', () {
+    test('extracts only health files from mixed Takeout zip and skips Photos', () {
+      final tmpDir = Directory.systemTemp.createTempSync('hw_zip_test_');
+      try {
+        final zipPath = '${tmpDir.path}/takeout-mixed.zip';
+        final archive = Archive();
+
+        const csvBytes = 'Date,Step count,Distance (m),Calories (kcal)\n2026-03-01,11250,8600,2310\n';
+        archive.addFile(ArchiveFile(
+          'Takeout/Fit/Daily activity metrics/Daily activity metrics.csv',
+          csvBytes.length,
+          utf8.encode(csvBytes),
+        ));
+        // Unrelated file that must be skipped without error
+        archive.addFile(ArchiveFile(
+          'Takeout/Google Photos/vacation.jpg',
+          4,
+          [0xFF, 0xD8, 0xFF, 0xE0],
+        ));
+
+        final zipData = ZipEncoder().encode(archive)!;
+        File(zipPath).writeAsBytesSync(zipData);
+
+        final parsed = parseFilesSync([zipPath], tmpDir.path);
+        finalizeDataset(parsed.dataset);
+
+        expect(parsed.dataset.filesParsed, 1);
+        expect(parsed.dataset.daily['2026-03-01']?.steps, 11250);
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
+  });
+
+  group('Demo Dataset & UI Smoke Tests', () {
+    test('demo dataset produces rich multi-year report', () {
+      final demo = generateDemoDataset();
+      final years = getAvailableYears(demo);
+      expect(years.map((y) => y.year), containsAll(['2026', '2025']));
+
+      final report = buildWrappedReport(demo, selectedYear: '2026');
+      expect(report.totalSteps, greaterThan(1000000));
+      expect(report.peakStepDay?.date, '2026-07-18');
+      expect(report.topExercises.length, greaterThanOrEqualTo(5));
+      expect(report.streak.length, greaterThan(10));
+    });
+
+    testWidgets('HomeScreen and ShareableStoryCard render cleanly', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+      expect(find.text('Choose Takeout File'), findsOneWidget);
+      expect(find.text('Preview with Demo Data'), findsOneWidget);
+
+      final demo = generateDemoDataset();
+      final report = buildWrappedReport(demo, selectedYear: '2026');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: FittedBox(
+                child: ShareableStoryCard(
+                  report: report,
+                  slideId: 'summary',
+                  palette: kSharePalettes.first,
+                  useMiles: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('My Year in Motion'), findsOneWidget);
+      expect(find.text('TOP EXERCISES'), findsOneWidget);
+    });
+  });
+}

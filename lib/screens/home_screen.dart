@@ -1,0 +1,474 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../models/health_dataset.dart';
+import '../parsers/takeout_importer.dart';
+import '../services/demo_dataset.dart';
+import '../theme/wrapped_palettes.dart';
+import 'wrapped_story_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  bool _isParsing = false;
+  ParseProgress _progress = const ParseProgress(stage: '', progress: 0);
+  String? _error;
+
+  Future<void> _pickAndImportFiles() async {
+    setState(() => _error = null);
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: FileType.custom,
+        allowedExtensions: ['zip', 'csv', 'json', 'tcx', 'db'],
+      );
+      if (result == null || result.files.isEmpty) return;
+
+      final paths = result.files
+          .map((f) => f.path)
+          .whereType<String>()
+          .toList();
+      if (paths.isEmpty) {
+        setState(() => _error = 'Could not read the selected file path.');
+        return;
+      }
+
+      setState(() {
+        _isParsing = true;
+        _progress = const ParseProgress(
+          stage: 'Opening Takeout archive…',
+          detail: 'All processing runs locally on your phone',
+          progress: 0.1,
+        );
+      });
+
+      final dataset = await importTakeoutFiles(
+        paths,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
+
+      if (!mounted) return;
+      setState(() => _isParsing = false);
+
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => WrappedStoryScreen(dataset: dataset),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isParsing = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _openDemo() async {
+    final demo = generateDemoDataset();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WrappedStoryScreen(dataset: demo, isDemo: true),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = kSharePalettes.first;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF090910),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Rich background
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: palette.bgColors,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          Positioned(
+            top: -110,
+            right: -90,
+            child: Container(
+              width: 320,
+              height: 320,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(colors: [palette.orb2, Colors.transparent]),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -120,
+            left: -90,
+            child: Container(
+              width: 320,
+              height: 320,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(colors: [palette.orb1, Colors.transparent]),
+              ),
+            ),
+          ),
+
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Privacy Shield Pill
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00F5D4).withAlpha(36),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: const Color(0xFF00F5D4).withAlpha(115)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.verified_user_rounded, color: Color(0xFF00F5D4), size: 15),
+                        SizedBox(width: 7),
+                        Text(
+                          '100% ON-DEVICE · ZERO INTERNET PERMISSION',
+                          style: TextStyle(
+                            color: Color(0xFF00F5D4),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+
+                  const Text(
+                    'Health\nWrapped.',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 52,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -2.0,
+                      height: 0.98,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Turn your Google Health Takeout into a bold, Spotify Wrapped-style year in review — ready to share to Instagram Stories.',
+                    style: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 16,
+                      height: 1.48,
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+
+                  // Primary Import Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(18),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white.withAlpha(41)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.folder_zip_rounded, color: Color(0xFFC8FF00), size: 28),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Import Takeout Archive',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Select .zip, .csv, .json, .tcx, or .db files',
+                                    style: TextStyle(color: Colors.white60, fontSize: 12.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        const Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _FormatChip('Google Fit Takeout'),
+                            _FormatChip('Fitbit Takeout'),
+                            _FormatChip('Health Connect .zip'),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        FilledButton.icon(
+                          onPressed: _isParsing ? null : _pickAndImportFiles,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFC8FF00),
+                            foregroundColor: const Color(0xFF0B061F),
+                            minimumSize: const Size.fromHeight(54),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                          icon: const Icon(Icons.upload_file_rounded, size: 20),
+                          label: const Text(
+                            'Choose Takeout File',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _isParsing ? null : _openDemo,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white24),
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                          label: const Text(
+                            'Preview with Demo Data',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF4D6D).withAlpha(41),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFFF4D6D).withAlpha(128)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.error_outline_rounded, color: Color(0xFFFF4D6D)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 22),
+
+                  // Expandable How-To Guide
+                  Theme(
+                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(13),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: const ExpansionTile(
+                        iconColor: Colors.white70,
+                        collapsedIconColor: Colors.white70,
+                        title: Text(
+                          'How to get your Google Health Takeout',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        childrenPadding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        children: [
+                          _HowToStep(
+                            num: '1',
+                            title: 'Google Fit or Fitbit Takeout',
+                            body:
+                                'Visit takeout.google.com, click "Deselect all", check Fit and/or Fitbit, and export as a .zip file to your phone.',
+                          ),
+                          SizedBox(height: 10),
+                          _HowToStep(
+                            num: '2',
+                            title: 'Or Android Health Connect Backup',
+                            body:
+                                'Open Android Settings → Health Connect → Manage data → Backup & restore → Export data (.zip).',
+                          ),
+                          SizedBox(height: 10),
+                          _HowToStep(
+                            num: '3',
+                            title: 'Open right here — 100% offline',
+                            body:
+                                'Pick the downloaded .zip above. Your data never leaves your phone until you tap Share to Instagram.',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Background parsing overlay
+          if (_isParsing)
+            Container(
+              color: Colors.black.withAlpha(214),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(32),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF131424),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(color: Color(0xFFC8FF00)),
+                    const SizedBox(height: 20),
+                    Text(
+                      _progress.stage,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (_progress.detail.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _progress.detail,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white60, fontSize: 13),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: _progress.progress > 0 ? _progress.progress : null,
+                        minHeight: 7,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation(Color(0xFFC8FF00)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FormatChip extends StatelessWidget {
+  const _FormatChip(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(20),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+class _HowToStep extends StatelessWidget {
+  const _HowToStep({required this.num, required this.title, required this.body});
+  final String num;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: const BoxDecoration(
+            color: Color(0xFFC8FF00),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            num,
+            style: const TextStyle(
+              color: Color(0xFF0B061F),
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                body,
+                style: const TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
