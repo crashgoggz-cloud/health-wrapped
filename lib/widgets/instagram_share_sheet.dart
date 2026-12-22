@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:gal/gal.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -91,9 +91,11 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
     });
     try {
       final pngFile = await _renderHighResPng();
-      await Share.shareXFiles(
-        [XFile(pngFile.path, mimeType: 'image/png')],
-        text: 'My ${widget.report.labelYear} Health Wrapped #HealthWrapped',
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(pngFile.path, mimeType: 'image/png')],
+          text: 'My ${widget.report.labelYear} Health Wrapped #HealthWrapped',
+        ),
       );
     } catch (e) {
       if (mounted) {
@@ -104,6 +106,8 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
     }
   }
 
+  static const MethodChannel _galleryChannel = MethodChannel('com.healthwrapped.app/gallery');
+
   Future<void> _saveToGallery() async {
     if (_busy) return;
     setState(() {
@@ -111,12 +115,11 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
       _statusMessage = null;
     });
     try {
-      final hasAccess = await Gal.hasAccess(toAlbum: true);
-      if (!hasAccess) {
-        await Gal.requestAccess(toAlbum: true);
-      }
       final pngFile = await _renderHighResPng();
-      await Gal.putImage(pngFile.path, album: 'Health Wrapped');
+      await _galleryChannel.invokeMethod<bool>('saveImage', {
+        'path': pngFile.path,
+        'album': 'Health Wrapped',
+      });
       if (mounted) {
         setState(() => _statusMessage = 'Saved 1080×1920 Story card to Photos → Health Wrapped!');
       }

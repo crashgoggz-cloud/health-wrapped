@@ -23,14 +23,13 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _error = null);
 
     try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
+      final pickedFiles = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['zip', 'csv', 'json', 'tcx', 'db'],
       );
-      if (result == null || result.files.isEmpty) return;
+      if (pickedFiles.isEmpty) return;
 
-      final paths = result.files
+      final paths = pickedFiles
           .map((f) => f.path)
           .whereType<String>()
           .toList();
