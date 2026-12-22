@@ -296,12 +296,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Expandable How-To Guide
                   Theme(
                     data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(13),
+                    child: Material(
+                      color: Colors.white.withAlpha(13),
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white12),
+                        side: const BorderSide(color: Colors.white12),
                       ),
+                      clipBehavior: Clip.antiAlias,
                       child: const ExpansionTile(
                         iconColor: Colors.white70,
                         collapsedIconColor: Colors.white70,
