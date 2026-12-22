@@ -255,8 +255,10 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
           const SizedBox(height: 14),
 
           // 4 Spotify-Wrapped-style colorway swatches
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: List.generate(kSharePalettes.length, (i) {
               final p = kSharePalettes[i];
               final selected = i == _paletteIndex;
@@ -264,7 +266,6 @@ class _InstagramShareSheetState extends State<InstagramShareSheet> {
                 onTap: () => setState(() => _paletteIndex = i),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
-                  margin: const EdgeInsets.symmetric(horizontal: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: selected ? Colors.white12 : Colors.transparent,
