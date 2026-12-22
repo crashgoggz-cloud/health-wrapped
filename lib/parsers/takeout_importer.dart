@@ -92,8 +92,8 @@ HealthFileKind? classifyHealthFile(String path) {
   return null;
 }
 
-class _IsolateParseResult {
-  _IsolateParseResult(this.dataset, this.extractedDbPaths, this.directDbPaths);
+class IsolateParseResult {
+  IsolateParseResult(this.dataset, this.extractedDbPaths, this.directDbPaths);
   final HealthDataset dataset;
   final List<String> extractedDbPaths; // Temp files to clean up after sqflite read
   final List<String> directDbPaths;
@@ -133,7 +133,7 @@ void _dispatchText(HealthFileKind kind, String text, String baseName, HealthData
 }
 
 /// Runs pure-Dart ZIP / CSV / JSON / TCX parsing (safe to execute in a background Isolate).
-_IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
+IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
   final dataset = HealthDataset();
   final extractedDbPaths = <String>[];
   final directDbPaths = <String>[];
@@ -198,7 +198,7 @@ _IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
     }
   }
 
-  return _IsolateParseResult(dataset, extractedDbPaths, directDbPaths);
+  return IsolateParseResult(dataset, extractedDbPaths, directDbPaths);
 }
 
 void finalizeDataset(HealthDataset dataset) {
