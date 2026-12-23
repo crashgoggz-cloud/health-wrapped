@@ -34,6 +34,7 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
 
   late List<YearOption> _years;
   late String _selectedYear;
+  final Map<String, WrappedReport> _reportCache = {};
   late WrappedReport _report;
   late List<_StorySlideDef> _slides;
 
@@ -47,7 +48,7 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
   void initState() {
     super.initState();
     _years = getAvailableYears(widget.dataset);
-    _selectedYear = pickDefaultYear(widget.dataset);
+    _selectedYear = pickDefaultYear(widget.dataset, _years);
     _rebuildReport();
 
     _progressController = AnimationController(vsync: this, duration: _slideDuration)
@@ -66,7 +67,10 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
   }
 
   void _rebuildReport() {
-    _report = buildWrappedReport(widget.dataset, selectedYear: _selectedYear);
+    _report = _reportCache.putIfAbsent(
+      _selectedYear,
+      () => buildWrappedReport(widget.dataset, selectedYear: _selectedYear),
+    );
     _slides = [
       const _StorySlideDef(id: 'intro', label: 'Intro'),
       if (_report.totalSteps > 0) const _StorySlideDef(id: 'steps', label: 'Steps'),
@@ -174,12 +178,12 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
             Positioned(
               top: -80,
               left: -80,
-              child: _AmbientOrb(size: 320, color: palette.orb1),
+              child: RepaintBoundary(child: _AmbientOrb(size: 320, color: palette.orb1)),
             ),
             Positioned(
               bottom: -100,
               right: -90,
-              child: _AmbientOrb(size: 340, color: palette.orb2),
+              child: RepaintBoundary(child: _AmbientOrb(size: 340, color: palette.orb2)),
             ),
 
             // Tap & swipe navigation layer
@@ -265,12 +269,14 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
                       ? Container(color: Colors.white)
                       : i > _currentIndex
                           ? Container(color: Colors.white24)
-                          : AnimatedBuilder(
-                              animation: _progressController,
-                              builder: (_, __) => LinearProgressIndicator(
-                                value: _progressController.value,
-                                backgroundColor: Colors.white24,
-                                valueColor: const AlwaysStoppedAnimation(Colors.white),
+                          : RepaintBoundary(
+                              child: AnimatedBuilder(
+                                animation: _progressController,
+                                builder: (_, __) => LinearProgressIndicator(
+                                  value: _progressController.value,
+                                  backgroundColor: Colors.white24,
+                                  valueColor: const AlwaysStoppedAnimation(Colors.white),
+                                ),
                               ),
                             ),
                 ),
@@ -1493,6 +1499,9 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
 
   Widget _slideSummary(WrappedPalette palette) {
     final top5 = _report.topExercises.take(5).toList();
+    final maxMin = top5.isNotEmpty
+        ? top5.map((e) => e.totalMin).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity)
+        : 1.0;
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       child: Padding(
@@ -1603,7 +1612,6 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
                     const SizedBox(height: 10),
                     ...List.generate(top5.length, (i) {
                       final ex = top5[i];
-                      final maxMin = top5.map((e) => e.totalMin).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity);
                       final pct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
                       return Padding(
                         padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 8),

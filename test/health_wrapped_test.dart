@@ -288,6 +288,13 @@ void main() {
 
   group('Demo Dataset & UI Smoke Tests', () {
     test('demo dataset produces rich multi-year report', () {
+      expect(formatInt(0), '0');
+      expect(formatInt(999), '999');
+      expect(formatInt(1000), '1,000');
+      expect(formatInt(29482), '29,482');
+      expect(formatInt(3141592), '3,141,592');
+      expect(formatInt(-42000), '-42,000');
+
       final demo = generateDemoDataset();
       final years = getAvailableYears(demo);
       expect(years.map((y) => y.year), containsAll(['2026', '2025']));

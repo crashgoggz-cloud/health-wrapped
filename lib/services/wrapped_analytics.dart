@@ -1,7 +1,5 @@
 import 'dart:math';
-
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'dart:ui';
 
 import '../models/health_dataset.dart';
 import '../parsers/parse_utils.dart';
@@ -19,26 +17,63 @@ const List<String> _fullDays = [
   'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
 ];
 
-final NumberFormat _numFmt = NumberFormat('#,##0', 'en_US');
+/// Zero-dependency integer formatter with thousands separators (replaces `package:intl`).
+String formatInt(num n) {
+  final rounded = n.round();
+  final neg = rounded < 0;
+  final digits = (neg ? -rounded : rounded).toString();
+  final len = digits.length;
+  if (len <= 3) return neg ? '-$digits' : digits;
 
-String formatInt(num n) => _numFmt.format(n.round());
+  final sb = StringBuffer();
+  if (neg) sb.write('-');
+  var firstGroup = len % 3;
+  if (firstGroup == 0) firstGroup = 3;
+  sb.write(digits.substring(0, firstGroup));
+  for (var i = firstGroup; i < len; i += 3) {
+    sb.write(',');
+    sb.write(digits.substring(i, i + 3));
+  }
+  return sb.toString();
+}
+
+bool _isFourDigits(String s) {
+  if (s.length < 4) return false;
+  for (var i = 0; i < 4; i++) {
+    final c = s.codeUnitAt(i);
+    if (c < 0x30 || c > 0x39) return false;
+  }
+  return true;
+}
+
+int _parseTwoDigits(String s, int offset) =>
+    (s.codeUnitAt(offset) - 0x30) * 10 + (s.codeUnitAt(offset + 1) - 0x30);
+
+int _parseFourDigits(String s) =>
+    (s.codeUnitAt(0) - 0x30) * 1000 +
+    (s.codeUnitAt(1) - 0x30) * 100 +
+    (s.codeUnitAt(2) - 0x30) * 10 +
+    (s.codeUnitAt(3) - 0x30);
 
 String formatDateNice(String dateKey) {
-  final parts = dateKey.split('-');
-  if (parts.length != 3) return dateKey;
-  final y = int.tryParse(parts[0]) ?? 2026;
-  final m = int.tryParse(parts[1]) ?? 1;
-  final d = int.tryParse(parts[2]) ?? 1;
-  final dt = DateTime(y, m, d);
-  final dow = dt.weekday % 7; // Sunday=0
+  if (dateKey.length < 10 || dateKey.codeUnitAt(4) != 0x2D || dateKey.codeUnitAt(7) != 0x2D) {
+    return dateKey;
+  }
+  final y = _parseFourDigits(dateKey);
+  final m = _parseTwoDigits(dateKey, 5);
+  final d = _parseTwoDigits(dateKey, 8);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return dateKey;
+  final dow = DateTime.utc(y, m, d).weekday % 7; // Sunday=0
   return '${_fullDays[dow]}, ${_fullMonths[m - 1]} $d';
 }
 
 String formatDateShort(String dateKey) {
-  final parts = dateKey.split('-');
-  if (parts.length != 3) return dateKey;
-  final m = int.tryParse(parts[1]) ?? 1;
-  final d = int.tryParse(parts[2]) ?? 1;
+  if (dateKey.length < 10 || dateKey.codeUnitAt(4) != 0x2D || dateKey.codeUnitAt(7) != 0x2D) {
+    return dateKey;
+  }
+  final m = _parseTwoDigits(dateKey, 5);
+  final d = _parseTwoDigits(dateKey, 8);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return dateKey;
   return '${_shortMonths[m - 1]} $d';
 }
 
@@ -67,7 +102,7 @@ class PizzaOrbitSummary {
   final double diameterMiles;
   final String scaleHeadline;
   final String scaleDetail;
-  final int standardPizzasWide; // How many 30cm (12") pizzas side-by-side match this diameter
+  final int standardPizzasWide;
 }
 
 class PeakDaySummary {
@@ -99,8 +134,6 @@ class ExerciseRank {
     required this.color,
     this.count = 0,
     this.totalMin = 0,
-    this.totalCalories = 0,
-    this.totalDistanceKm = 0,
   });
 
   final String name;
@@ -108,8 +141,6 @@ class ExerciseRank {
   final Color color;
   int count;
   double totalMin;
-  double totalCalories;
-  double totalDistanceKm;
 
   double get totalHours => totalMin / 60.0;
 }
@@ -120,16 +151,12 @@ class LongestWorkoutSummary {
     required this.emoji,
     required this.shortDate,
     required this.durationMin,
-    required this.calories,
-    required this.distanceKm,
   });
 
   final String name;
   final String emoji;
   final String shortDate;
   final int durationMin;
-  final int calories;
-  final double distanceKm;
 }
 
 class MonthStat {
@@ -159,15 +186,8 @@ class DowStat {
 }
 
 class StreakSummary {
-  const StreakSummary({
-    required this.length,
-    this.startDate,
-    this.endDate,
-  });
-
+  const StreakSummary({required this.length});
   final int length;
-  final String? startDate;
-  final String? endDate;
 }
 
 class SleepSummary {
@@ -205,7 +225,6 @@ class WrappedReport {
     required this.year,
     required this.labelYear,
     required this.sources,
-    required this.filesParsed,
     required this.daysTracked,
     required this.totalSteps,
     required this.avgDailySteps,
@@ -227,12 +246,10 @@ class WrappedReport {
     required this.pizzaSlices,
     required this.totalHeartPoints,
     required this.avgRestingHr,
-    required this.avgHeartRate,
     required this.topExercises,
     required this.longestWorkout,
     required this.monthly,
     required this.peakMonth,
-    required this.dow,
     required this.bestDow,
     required this.peakTimeSlot,
     required this.streak,
@@ -243,7 +260,6 @@ class WrappedReport {
   final String year;
   final String labelYear;
   final List<String> sources;
-  final int filesParsed;
   final int daysTracked;
   final int totalSteps;
   final int avgDailySteps;
@@ -265,12 +281,10 @@ class WrappedReport {
   final int pizzaSlices;
   final int totalHeartPoints;
   final int? avgRestingHr;
-  final int? avgHeartRate;
   final List<ExerciseRank> topExercises;
   final LongestWorkoutSummary? longestWorkout;
   final List<MonthStat> monthly;
   final MonthStat peakMonth;
-  final List<DowStat> dow;
   final DowStat bestDow;
   final String peakTimeSlot;
   final StreakSummary streak;
@@ -287,19 +301,15 @@ class WrappedReport {
 List<YearOption> getAvailableYears(HealthDataset dataset) {
   final counts = <String, int>{};
   for (final dk in dataset.daily.keys) {
-    if (dk.length >= 4) {
+    if (_isFourDigits(dk)) {
       final y = dk.substring(0, 4);
-      if (RegExp(r'^\d{4}$').hasMatch(y)) {
-        counts[y] = (counts[y] ?? 0) + 1;
-      }
+      counts[y] = (counts[y] ?? 0) + 1;
     }
   }
   for (final w in dataset.workouts) {
-    if (w.date.length >= 4) {
+    if (_isFourDigits(w.date)) {
       final y = w.date.substring(0, 4);
-      if (RegExp(r'^\d{4}$').hasMatch(y)) {
-        counts[y] = (counts[y] ?? 0) + 1;
-      }
+      counts[y] = (counts[y] ?? 0) + 1;
     }
   }
   final list = counts.entries.map((e) => YearOption(e.key, e.value)).toList()
@@ -307,14 +317,16 @@ List<YearOption> getAvailableYears(HealthDataset dataset) {
   return list;
 }
 
-String pickDefaultYear(HealthDataset dataset) {
-  final years = getAvailableYears(dataset);
+String pickDefaultYear(HealthDataset dataset, [List<YearOption>? precomputedYears]) {
+  final years = precomputedYears ?? getAvailableYears(dataset);
   if (years.isEmpty) return 'all';
   for (final y in years) {
     if (y.count >= 14) return y.year;
   }
   return years.first.year;
 }
+
+double _round1(double v) => (v * 10.0).round() / 10.0;
 
 PizzaOrbitSummary _buildPizzaOrbit(double totalKm) {
   final diameterKm = totalKm / pi;
@@ -363,8 +375,8 @@ PizzaOrbitSummary _buildPizzaOrbit(double totalKm) {
   }
 
   return PizzaOrbitSummary(
-    diameterKm: double.parse(diameterKm.toStringAsFixed(diameterKm >= 100 ? 0 : 1)),
-    diameterMiles: double.parse(diameterMiles.toStringAsFixed(diameterMiles >= 100 ? 0 : 1)),
+    diameterKm: diameterKm >= 100 ? diameterKm.roundToDouble() : _round1(diameterKm),
+    diameterMiles: diameterMiles >= 100 ? diameterMiles.roundToDouble() : _round1(diameterMiles),
     scaleHeadline: headline,
     scaleDetail: detail,
     standardPizzasWide: standardPizzasWide,
@@ -411,44 +423,6 @@ DistanceComparison _buildDistanceComparison(double totalKm) {
     headline: '${(totalKm * 10).round()} football pitches',
     sub: 'A strong foundation in motion.',
   );
-}
-
-StreakSummary _computeLongestStreak(
-  List<DailyMetric> days,
-  Set<String> workoutDates, {
-  int stepThreshold = 5000,
-}) {
-  final activeDates = <String>{};
-  for (final d in days) {
-    if (d.steps >= stepThreshold || d.activeMinutes >= 20 || workoutDates.contains(d.date)) {
-      activeDates.add(d.date);
-    }
-  }
-  final sorted = activeDates.toList()..sort();
-  if (sorted.isEmpty) return const StreakSummary(length: 0);
-
-  var bestLen = 1;
-  var bestStart = sorted.first;
-  var bestEnd = sorted.first;
-  var curLen = 1;
-  var curStart = sorted.first;
-
-  for (var i = 1; i < sorted.length; i++) {
-    final prev = DateTime.parse('${sorted[i - 1]}T00:00:00Z');
-    final curr = DateTime.parse('${sorted[i]}T00:00:00Z');
-    if (curr.difference(prev).inDays == 1) {
-      curLen++;
-      if (curLen > bestLen) {
-        bestLen = curLen;
-        bestStart = curStart;
-        bestEnd = sorted[i];
-      }
-    } else {
-      curLen = 1;
-      curStart = sorted[i];
-    }
-  }
-  return StreakSummary(length: bestLen, startDate: bestStart, endDate: bestEnd);
 }
 
 FitnessArchetype _computeArchetype({
@@ -548,13 +522,67 @@ FitnessArchetype _computeArchetype({
 }
 
 WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = 'all'}) {
-  bool matchYear(String dk) => selectedYear == 'all' || dk.startsWith('$selectedYear-');
+  final yearPrefix = selectedYear == 'all' ? null : '$selectedYear-';
+  bool matchYear(String dk) => yearPrefix == null || dk.startsWith(yearPrefix);
 
-  final days = dataset.daily.values.where((d) => matchYear(d.date)).toList()
-    ..sort((a, b) => a.date.compareTo(b.date));
-  final workouts = dataset.workouts.where((w) => matchYear(w.date)).toList();
-  final sleepSessions = dataset.sleepSessions.where((s) => matchYear(s.date)).toList();
+  // 1. Single pass over workouts: top exercises, longest workout, monthly workouts, time-of-day, workout dates
+  final exMap = <String, ExerciseRank>{};
+  final monthlyWorkouts = List<int>.filled(12, 0);
+  final workoutDates = <String>{};
+  WorkoutRecord? longestWorkout;
+  var workoutCount = 0;
+  var totalWorkoutMin = 0.0;
+  var workoutActiveMinFallback = 0;
+  var earlyCount = 0;
+  var middayCount = 0;
+  var eveningCount = 0;
+  var nightCount = 0;
 
+  for (final w in dataset.workouts) {
+    if (!matchYear(w.date)) continue;
+    workoutCount++;
+    totalWorkoutMin += w.durationMin;
+    workoutActiveMinFallback += w.durationMin.round();
+    workoutDates.add(w.date);
+
+    if (longestWorkout == null || w.durationMin > longestWorkout.durationMin) {
+      longestWorkout = w;
+    }
+
+    final rank = exMap.putIfAbsent(w.name, () {
+      final st = getActivityStyle(w.name);
+      return ExerciseRank(name: w.name, emoji: st.emoji, color: st.color);
+    });
+    rank.count++;
+    rank.totalMin += w.durationMin;
+
+    if (w.date.length >= 7) {
+      final m = _parseTwoDigits(w.date, 5);
+      if (m >= 1 && m <= 12) monthlyWorkouts[m - 1]++;
+    }
+
+    if (w.startTimeMs > 0) {
+      final hr = DateTime.fromMillisecondsSinceEpoch(w.startTimeMs).hour;
+      if (hr >= 4 && hr < 11) {
+        earlyCount++;
+      } else if (hr >= 11 && hr < 16) {
+        middayCount++;
+      } else if (hr >= 16 && hr < 21) {
+        eveningCount++;
+      } else {
+        nightCount++;
+      }
+    }
+  }
+
+  final topExercises = exMap.values.toList()
+    ..sort((a, b) {
+      final cmp = b.totalMin.compareTo(a.totalMin);
+      return cmp != 0 ? cmp : b.count.compareTo(a.count);
+    });
+
+  // 2. Single pass over daily metrics: totals, peak day, RHR, monthly steps, DOW, weekend share & active epoch days
+  var daysTracked = 0;
   var totalSteps = 0;
   var daysWithSteps = 0;
   var days10k = 0;
@@ -562,12 +590,19 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
   var totalCalories = 0.0;
   var totalActiveMinutes = 0;
   var totalHeartPoints = 0;
+  var rhrSum = 0.0;
+  var rhrCount = 0;
+  var weekendSteps = 0;
   DailyMetric? peakDay;
 
-  final allRhr = <double>[];
-  final allAvgHr = <double>[];
+  final monthlySteps = List<int>.filled(12, 0);
+  final dowTotals = List<int>.filled(7, 0);
+  final dowCounts = List<int>.filled(7, 0);
+  final activeEpochDays = <int>[];
 
-  for (final d in days) {
+  for (final d in dataset.daily.values) {
+    if (!matchYear(d.date)) continue;
+    daysTracked++;
     totalSteps += d.steps;
     if (d.steps > 0) daysWithSteps++;
     if (d.steps >= 10000) days10k++;
@@ -579,16 +614,55 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     totalCalories += d.calories;
     totalActiveMinutes += d.activeMinutes;
     totalHeartPoints += d.heartPoints;
-    allRhr.addAll(d.restingHr);
-    allAvgHr.addAll(d.avgHr);
+    rhrSum += d.restingHrSum;
+    rhrCount += d.restingHrCount;
+
     if (peakDay == null || d.steps > peakDay.steps) {
       peakDay = d;
     }
+
+    if (d.date.length >= 10 && d.date.codeUnitAt(4) == 0x2D && d.date.codeUnitAt(7) == 0x2D) {
+      final y = _parseFourDigits(d.date);
+      final m = _parseTwoDigits(d.date, 5);
+      final dayNum = _parseTwoDigits(d.date, 8);
+      if (m >= 1 && m <= 12) {
+        monthlySteps[m - 1] += d.steps;
+        final isActive = d.steps >= 5000 || d.activeMinutes >= 20 || workoutDates.contains(d.date);
+        if (d.steps > 0 || isActive) {
+          final utc = DateTime.utc(y, m, dayNum);
+          if (d.steps > 0) {
+            final dow = utc.weekday % 7;
+            dowTotals[dow] += d.steps;
+            dowCounts[dow]++;
+            if (dow == 0 || dow == 6) weekendSteps += d.steps;
+          }
+          if (isActive) {
+            activeEpochDays.add(utc.millisecondsSinceEpoch ~/ 86400000);
+          }
+        }
+      }
+    }
   }
   if (peakDay != null && peakDay.steps == 0) peakDay = null;
+  if (totalActiveMinutes == 0 && workoutCount > 0) {
+    totalActiveMinutes = workoutActiveMinFallback;
+  }
 
-  if (totalActiveMinutes == 0 && workouts.isNotEmpty) {
-    totalActiveMinutes = workouts.fold(0, (s, w) => s + w.durationMin.round());
+  // O(N log N) integer-only streak calculation (zero DateTime.parse allocations)
+  var bestStreak = 0;
+  if (activeEpochDays.isNotEmpty) {
+    activeEpochDays.sort();
+    bestStreak = 1;
+    var cur = 1;
+    for (var i = 1; i < activeEpochDays.length; i++) {
+      final diff = activeEpochDays[i] - activeEpochDays[i - 1];
+      if (diff == 1) {
+        cur++;
+        if (cur > bestStreak) bestStreak = cur;
+      } else if (diff > 1) {
+        cur = 1;
+      }
+    }
   }
 
   final avgDailySteps = daysWithSteps > 0 ? (totalSteps / daysWithSteps).round() : 0;
@@ -597,7 +671,6 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
   final avgDailyDistanceM = daysWithSteps > 0 ? totalDistanceM / daysWithSteps : 0.0;
   final avgDailyKm = avgDailyDistanceM / 1000.0;
   final avgDailyMiles = avgDailyKm * 0.621371;
-  // Standard 6-inch (15.24 cm) hotdog laid end-to-end (~5 hotdogs per average 30-inch step)
   const hotdogLengthM = 0.1524;
   final avgDailyHotdogs = (avgDailyDistanceM / hotdogLengthM).round();
   final totalYearHotdogs = (totalDistanceM / hotdogLengthM).round();
@@ -610,52 +683,13 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
       niceDate: formatDateNice(peakDay.date),
       shortDate: formatDateShort(peakDay.date),
       steps: peakDay.steps,
-      km: double.parse(pKm.toStringAsFixed(1)),
-      miles: double.parse((pKm * 0.621371).toStringAsFixed(1)),
+      km: _round1(pKm),
+      miles: _round1(pKm * 0.621371),
       calories: peakDay.calories.round(),
-      multiplier: avgDailySteps > 0
-          ? double.parse((peakDay.steps / avgDailySteps).toStringAsFixed(1))
-          : 1.0,
+      multiplier: avgDailySteps > 0 ? _round1(peakDay.steps / avgDailySteps) : 1.0,
     );
   }
 
-  // Top exercises
-  final exMap = <String, ExerciseRank>{};
-  WorkoutRecord? longestWorkout;
-  var totalWorkoutMin = 0.0;
-
-  for (final w in workouts) {
-    totalWorkoutMin += w.durationMin;
-    if (longestWorkout == null || w.durationMin > longestWorkout.durationMin) {
-      longestWorkout = w;
-    }
-    final rank = exMap.putIfAbsent(w.name, () {
-      final st = getActivityStyle(w.name);
-      return ExerciseRank(name: w.name, emoji: st.emoji, color: st.color);
-    });
-    rank.count++;
-    rank.totalMin += w.durationMin;
-    rank.totalCalories += w.calories;
-    rank.totalDistanceKm += w.distanceM / 1000.0;
-  }
-
-  final topExercises = exMap.values.toList()
-    ..sort((a, b) {
-      final cmp = b.totalMin.compareTo(a.totalMin);
-      return cmp != 0 ? cmp : b.count.compareTo(a.count);
-    });
-
-  // Monthly momentum
-  final monthlySteps = List<int>.filled(12, 0);
-  final monthlyWorkouts = List<int>.filled(12, 0);
-  for (final d in days) {
-    final m = int.tryParse(d.date.substring(5, 7));
-    if (m != null && m >= 1 && m <= 12) monthlySteps[m - 1] += d.steps;
-  }
-  for (final w in workouts) {
-    final m = int.tryParse(w.date.substring(5, 7));
-    if (m != null && m >= 1 && m <= 12) monthlyWorkouts[m - 1]++;
-  }
   final monthly = List<MonthStat>.generate(
     12,
     (i) => MonthStat(
@@ -675,87 +709,66 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     }
   }
 
-  // Day-of-week distribution
-  final dowTotals = List<int>.filled(7, 0);
-  final dowCounts = List<int>.filled(7, 0);
-  var weekendSteps = 0;
-  for (final d in days) {
-    if (d.steps <= 0) continue;
-    final parts = d.date.split('-');
-    if (parts.length != 3) continue;
-    final dt = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
-    final dow = dt.weekday % 7;
-    dowTotals[dow] += d.steps;
-    dowCounts[dow]++;
-    if (dow == 0 || dow == 6) weekendSteps += d.steps;
-  }
-  final dowList = List<DowStat>.generate(
-    7,
-    (i) => DowStat(
-      shortLabel: _shortDays[i],
-      fullLabel: _fullDays[i],
-      avgSteps: dowCounts[i] > 0 ? (dowTotals[i] / dowCounts[i]).round() : 0,
-    ),
-  );
   var bestDowIdx = 0;
+  var bestDowAvg = dowCounts[0] > 0 ? (dowTotals[0] / dowCounts[0]).round() : 0;
   for (var i = 1; i < 7; i++) {
-    if (dowList[i].avgSteps > dowList[bestDowIdx].avgSteps) bestDowIdx = i;
+    final avg = dowCounts[i] > 0 ? (dowTotals[i] / dowCounts[i]).round() : 0;
+    if (avg > bestDowAvg) {
+      bestDowAvg = avg;
+      bestDowIdx = i;
+    }
   }
+  final bestDow = DowStat(
+    shortLabel: _shortDays[bestDowIdx],
+    fullLabel: _fullDays[bestDowIdx],
+    avgSteps: bestDowAvg,
+  );
   final weekendShare = totalSteps > 0 ? weekendSteps / totalSteps : 0.0;
 
-  // Time-of-day pattern
-  final buckets = <String, int>{
-    'Early Bird': 0,
-    'Midday Mover': 0,
-    'Evening Warrior': 0,
-    'Night Owl': 0,
-  };
-  for (final w in workouts) {
-    if (w.startTimeMs <= 0) continue;
-    final hr = DateTime.fromMillisecondsSinceEpoch(w.startTimeMs).hour;
-    if (hr >= 4 && hr < 11) {
-      buckets['Early Bird'] = buckets['Early Bird']! + 1;
-    } else if (hr >= 11 && hr < 16) {
-      buckets['Midday Mover'] = buckets['Midday Mover']! + 1;
-    } else if (hr >= 16 && hr < 21) {
-      buckets['Evening Warrior'] = buckets['Evening Warrior']! + 1;
-    } else {
-      buckets['Night Owl'] = buckets['Night Owl']! + 1;
-    }
-  }
   var peakTimeSlot = 'Anytime Mover';
   var peakSlotCount = 0;
-  for (final e in buckets.entries) {
-    if (e.value > peakSlotCount) {
-      peakSlotCount = e.value;
-      peakTimeSlot = e.key;
-    }
+  if (earlyCount > peakSlotCount) {
+    peakSlotCount = earlyCount;
+    peakTimeSlot = 'Early Bird';
+  }
+  if (middayCount > peakSlotCount) {
+    peakSlotCount = middayCount;
+    peakTimeSlot = 'Midday Mover';
+  }
+  if (eveningCount > peakSlotCount) {
+    peakSlotCount = eveningCount;
+    peakTimeSlot = 'Evening Warrior';
+  }
+  if (nightCount > peakSlotCount) {
+    peakSlotCount = nightCount;
+    peakTimeSlot = 'Night Owl';
   }
 
-  // Streak
-  final workoutDates = workouts.map((w) => w.date).toSet();
-  final streak = _computeLongestStreak(days, workoutDates);
-
-  // Sleep
-  final nights = sleepSessions.length;
-  final totalSleepMin = sleepSessions.fold<int>(0, (s, x) => s + x.durationMin);
-  final avgSleepHours =
-      nights > 0 ? double.parse((totalSleepMin / nights / 60.0).toStringAsFixed(1)) : null;
-  final effs = sleepSessions.where((s) => s.efficiency != null).map((s) => s.efficiency!).toList();
-  final avgSleepEff =
-      effs.isNotEmpty ? (effs.reduce((a, b) => a + b) / effs.length).round() : null;
-
-  final avgRhr = allRhr.isNotEmpty ? (allRhr.reduce((a, b) => a + b) / allRhr.length).round() : null;
-  final avgHr =
-      allAvgHr.isNotEmpty ? (allAvgHr.reduce((a, b) => a + b) / allAvgHr.length).round() : null;
+  // 3. Single pass over sleep sessions
+  var nights = 0;
+  var totalSleepMin = 0;
+  var effSum = 0;
+  var effCount = 0;
+  for (final s in dataset.sleepSessions) {
+    if (!matchYear(s.date)) continue;
+    nights++;
+    totalSleepMin += s.durationMin;
+    if (s.efficiency != null) {
+      effSum += s.efficiency!;
+      effCount++;
+    }
+  }
+  final avgSleepHours = nights > 0 ? _round1(totalSleepMin / nights / 60.0) : null;
+  final avgSleepEff = effCount > 0 ? (effSum / effCount).round() : null;
+  final avgRhr = rhrCount > 0 ? (rhrSum / rhrCount).round() : null;
 
   final archetype = _computeArchetype(
     avgDailySteps: avgDailySteps,
     topExercises: topExercises,
     weekendShare: weekendShare,
     peakTimeSlot: peakTimeSlot,
-    longestStreak: streak.length,
-    workoutCount: workouts.length,
+    longestStreak: bestStreak,
+    workoutCount: workoutCount,
     avgSleepHours: avgSleepHours,
     days10k: days10k,
   );
@@ -767,8 +780,6 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
       emoji: getActivityStyle(longestWorkout.name).emoji,
       shortDate: formatDateShort(longestWorkout.date),
       durationMin: longestWorkout.durationMin.round(),
-      calories: longestWorkout.calories.round(),
-      distanceKm: double.parse((longestWorkout.distanceM / 1000.0).toStringAsFixed(1)),
     );
   }
 
@@ -776,37 +787,34 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     year: selectedYear,
     labelYear: selectedYear == 'all' ? 'All-Time' : selectedYear,
     sources: dataset.sources.toList()..sort(),
-    filesParsed: dataset.filesParsed,
-    daysTracked: days.length,
+    daysTracked: daysTracked,
     totalSteps: totalSteps,
     avgDailySteps: avgDailySteps,
     days10k: days10k,
-    totalKm: double.parse(totalKm.toStringAsFixed(1)),
-    totalMiles: double.parse(totalMiles.toStringAsFixed(1)),
-    avgDailyKm: double.parse(avgDailyKm.toStringAsFixed(1)),
-    avgDailyMiles: double.parse(avgDailyMiles.toStringAsFixed(1)),
+    totalKm: _round1(totalKm),
+    totalMiles: _round1(totalMiles),
+    avgDailyKm: _round1(avgDailyKm),
+    avgDailyMiles: _round1(avgDailyMiles),
     avgDailyHotdogs: avgDailyHotdogs,
     totalYearHotdogs: totalYearHotdogs,
     pizzaOrbit: _buildPizzaOrbit(totalKm),
     distanceComparison: _buildDistanceComparison(totalKm),
     peakStepDay: peakSummary,
-    workoutCount: workouts.length,
-    totalWorkoutHours: double.parse((totalWorkoutMin / 60.0).toStringAsFixed(1)),
+    workoutCount: workoutCount,
+    totalWorkoutHours: _round1(totalWorkoutMin / 60.0),
     totalActiveMinutes: totalActiveMinutes,
-    totalActiveHours: double.parse((totalActiveMinutes / 60.0).toStringAsFixed(1)),
+    totalActiveHours: _round1(totalActiveMinutes / 60.0),
     totalCalories: totalCalories.round(),
     pizzaSlices: (totalCalories / 285.0).round(),
     totalHeartPoints: totalHeartPoints,
     avgRestingHr: avgRhr,
-    avgHeartRate: avgHr,
     topExercises: topExercises,
     longestWorkout: longestSummary,
     monthly: monthly,
     peakMonth: monthly[peakMonthIdx],
-    dow: dowList,
-    bestDow: dowList[bestDowIdx],
+    bestDow: bestDow,
     peakTimeSlot: peakTimeSlot,
-    streak: streak,
+    streak: StreakSummary(length: bestStreak),
     sleep: SleepSummary(
       nightsTracked: nights,
       totalHours: (totalSleepMin / 60.0).round(),

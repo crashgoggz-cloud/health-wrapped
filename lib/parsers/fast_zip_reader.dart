@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -34,16 +35,35 @@ int _readUint64LE(ByteData view, int offset) {
   return hi * 0x100000000 + lo;
 }
 
-Uint8List _readSlice(RandomAccessFile raf, int offset, int length) {
+int _readIntoBuffer(RandomAccessFile raf, int offset, Uint8List buf, int length) {
   raf.setPositionSync(offset);
-  final buf = Uint8List(length);
   var readTotal = 0;
   while (readTotal < length) {
     final n = raf.readIntoSync(buf, readTotal, length);
     if (n <= 0) break;
     readTotal += n;
   }
+  return readTotal;
+}
+
+Uint8List _readSlice(RandomAccessFile raf, int offset, int length) {
+  final buf = Uint8List(length);
+  final readTotal = _readIntoBuffer(raf, offset, buf, length);
   return readTotal == length ? buf : buf.sublist(0, readTotal);
+}
+
+String _decodeEntryName(Uint8List bytes) {
+  var isAscii = true;
+  var hasBackslash = false;
+  for (var i = 0; i < bytes.length; i++) {
+    final b = bytes[i];
+    if (b >= 0x80) isAscii = false;
+    if (b == 0x5C) hasBackslash = true;
+  }
+  final decoded = isAscii
+      ? String.fromCharCodes(bytes)
+      : utf8.decode(bytes, allowMalformed: true);
+  return hasBackslash ? decoded.replaceAll('\\', '/') : decoded;
 }
 
 /// Scans ONLY the ZIP / ZIP64 Central Directory from disk via RandomAccessFile.
@@ -114,7 +134,7 @@ List<FastZipEntry> listZipEntriesSync(String zipPath) {
       var localOffset = cdView.getUint32(ptr + 42, Endian.little);
 
       final nameBytes = Uint8List.sublistView(cdBytes, ptr + 46, ptr + 46 + nameLen);
-      final entryPath = String.fromCharCodes(nameBytes).replaceAll('\\', '/');
+      final entryPath = _decodeEntryName(nameBytes);
 
       if (uncompSize == 0xffffffff || compSize == 0xffffffff || localOffset == 0xffffffff) {
         var exPtr = ptr + 46 + nameLen;
@@ -166,10 +186,16 @@ List<FastZipEntry> listZipEntriesSync(String zipPath) {
 final ZLibDecoder _rawZlibDecoder = ZLibDecoder(raw: true);
 
 /// Decompresses a single ZIP entry using Dart VM's native C zlib implementation
-/// (~5x–10x faster than pure-Dart Inflate).
-List<int> readZipEntryBytesSync(RandomAccessFile raf, FastZipEntry entry) {
-  final lfh = _readSlice(raf, entry.localHeaderOffset, 30);
-  if (lfh.length < 30) {
+/// (~5x–10x faster than pure-Dart Inflate). Accepts an optional 30-byte scratch
+/// buffer to avoid per-entry header allocations in tight worker loops.
+List<int> readZipEntryBytesSync(
+  RandomAccessFile raf,
+  FastZipEntry entry, {
+  Uint8List? lfhScratch,
+}) {
+  final lfh = lfhScratch ?? Uint8List(30);
+  final got = _readIntoBuffer(raf, entry.localHeaderOffset, lfh, 30);
+  if (got < 30) {
     throw FormatException('Truncated local file header for ${entry.entryPath}');
   }
   final lfhView = ByteData.sublistView(lfh);

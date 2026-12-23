@@ -16,9 +16,11 @@ class HotdogVector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size(width, height),
-      painter: _HotdogPainter(filled: filled),
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size(width, height),
+        painter: _HotdogPainter(filled: filled),
+      ),
     );
   }
 }
@@ -27,31 +29,20 @@ class _HotdogPainter extends CustomPainter {
   const _HotdogPainter({required this.filled});
   final bool filled;
 
+  static final Paint _bunFilled = Paint()..color = const Color(0xFFF4A24C);
+  static final Paint _bunDim = Paint()..color = const Color(0x38F4A24C);
+  static final Paint _sausageFilled = Paint()..color = const Color(0xFFE0483E);
+  static final Paint _sausageDim = Paint()..color = const Color(0x38E0483E);
+  static final Paint _frontBunFilled = Paint()..color = const Color(0xFFFFC470);
+  static final Paint _frontBunDim = Paint()..color = const Color(0x38FFC470);
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
-    final opacity = filled ? 1.0 : 0.22;
-
-    // Back bun (golden toasted)
-    final bunPaint = Paint()
-      ..color = Color.fromRGBO(244, 162, 76, opacity)
-      ..style = PaintingStyle.fill;
-
-    // Sausage / frankfurter (extends slightly past bun ends!)
-    final sausagePaint = Paint()
-      ..color = Color.fromRGBO(224, 72, 62, opacity)
-      ..style = PaintingStyle.fill;
-
-    // Front bun highlight
-    final frontBunPaint = Paint()
-      ..color = Color.fromRGBO(255, 196, 112, opacity)
-      ..style = PaintingStyle.fill;
-
-    // Mustard squiggle
     final mustardPaint = Paint()
-      ..color = Color.fromRGBO(255, 224, 71, filled ? 1.0 : 0.25)
+      ..color = filled ? const Color(0xFFFFE047) : const Color(0x40FFE047)
       ..style = PaintingStyle.stroke
       ..strokeWidth = (h * 0.13).clamp(1.2, 2.6)
       ..strokeCap = StrokeCap.round
@@ -62,21 +53,21 @@ class _HotdogPainter extends CustomPainter {
       Rect.fromLTWH(w * 0.10, h * 0.10, w * 0.80, h * 0.48),
       Radius.circular(h * 0.28),
     );
-    canvas.drawRRect(upperBun, bunPaint);
+    canvas.drawRRect(upperBun, filled ? _bunFilled : _bunDim);
 
     // Frankfurter body
     final sausage = RRect.fromRectAndRadius(
       Rect.fromLTWH(0, h * 0.27, w, h * 0.44),
       Radius.circular(h * 0.22),
     );
-    canvas.drawRRect(sausage, sausagePaint);
+    canvas.drawRRect(sausage, filled ? _sausageFilled : _sausageDim);
 
     // Lower front bun lip
     final lowerBun = RRect.fromRectAndRadius(
       Rect.fromLTWH(w * 0.10, h * 0.56, w * 0.80, h * 0.34),
       Radius.circular(h * 0.22),
     );
-    canvas.drawRRect(lowerBun, frontBunPaint);
+    canvas.drawRRect(lowerBun, filled ? _frontBunFilled : _frontBunDim);
 
     // Wavy mustard squiggle across the frankfurter
     final path = Path();

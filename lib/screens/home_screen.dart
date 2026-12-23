@@ -35,15 +35,17 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
-  static const String _fallbackRev = 'v1.0.4 (rev 5)';
+  static const String _fallbackRev = 'v1.0.5 (rev 6)';
 
   bool _isParsing = false;
-  ParseProgress _progress = const ParseProgress(stage: '', progress: 0);
+  final ValueNotifier<ParseProgress> _progressNotifier = ValueNotifier(
+    const ParseProgress(stage: '', progress: 0),
+  );
+  final ValueNotifier<int> _jokeIndexNotifier = ValueNotifier(0);
   String? _error;
   String _revLabel = _fallbackRev;
 
   Timer? _jokeTimer;
-  int _jokeIndex = 0;
 
   @override
   void initState() {
@@ -65,15 +67,17 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _jokeTimer?.cancel();
+    _progressNotifier.dispose();
+    _jokeIndexNotifier.dispose();
     super.dispose();
   }
 
   void _startPizzaJokes() {
     _jokeTimer?.cancel();
-    _jokeIndex = Random().nextInt(_kPizzaJokes.length);
+    _jokeIndexNotifier.value = Random().nextInt(_kPizzaJokes.length);
     _jokeTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
       if (!mounted || !_isParsing) return;
-      setState(() => _jokeIndex = (_jokeIndex + 1) % _kPizzaJokes.length);
+      _jokeIndexNotifier.value = (_jokeIndexNotifier.value + 1) % _kPizzaJokes.length;
     });
   }
 
@@ -102,19 +106,17 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       _startPizzaJokes();
-      setState(() {
-        _isParsing = true;
-        _progress = const ParseProgress(
-          stage: 'Opening Takeout archive…',
-          detail: 'All processing runs locally on your phone',
-          progress: 0.05,
-        );
-      });
+      _progressNotifier.value = const ParseProgress(
+        stage: 'Opening Takeout archive…',
+        detail: 'All processing runs locally on your phone',
+        progress: 0.05,
+      );
+      setState(() => _isParsing = true);
 
       final dataset = await importTakeoutFiles(
         paths,
         onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
+          if (mounted) _progressNotifier.value = p;
         },
       );
 
@@ -223,17 +225,36 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 22),
 
-                  const Text(
-                    'Health\nWrapped.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 52,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -2.0,
-                      height: 0.98,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Image.asset(
+                          'assets/icon_runner.png',
+                          width: 68,
+                          height: 68,
+                          cacheWidth: 204,
+                          cacheHeight: 204,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      const Expanded(
+                        child: Text(
+                          'Health\nWrapped.',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 44,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -1.8,
+                            height: 0.98,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -425,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Live multi-core parsing overlay with file counter + pizza jokes
+          // Live multi-core parsing overlay (isolated ValueListenableBuilders avoid rebuilding HomeScreen)
           if (_isParsing)
             Container(
               color: Colors.black.withAlpha(218),
@@ -444,35 +465,43 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     const Text('🍕', style: TextStyle(fontSize: 40)),
                     const SizedBox(height: 14),
-                    Text(
-                      _progress.stage,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    if (_progress.detail.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        _progress.detail,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFF00F5D4),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: _progress.progress > 0 ? _progress.progress : null,
-                        minHeight: 8,
-                        backgroundColor: Colors.white12,
-                        valueColor: const AlwaysStoppedAnimation(Color(0xFFC8FF00)),
+                    ValueListenableBuilder<ParseProgress>(
+                      valueListenable: _progressNotifier,
+                      builder: (_, progress, __) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            progress.stage,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          if (progress.detail.isNotEmpty) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              progress.detail,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xFF00F5D4),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: progress.progress > 0 ? progress.progress : null,
+                              minHeight: 8,
+                              backgroundColor: Colors.white12,
+                              valueColor: const AlwaysStoppedAnimation(Color(0xFFC8FF00)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -484,17 +513,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: Colors.white12),
                       ),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        child: Text(
-                          _kPizzaJokes[_jokeIndex],
-                          key: ValueKey(_jokeIndex),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                            height: 1.38,
-                            fontStyle: FontStyle.italic,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: _jokeIndexNotifier,
+                        builder: (_, jokeIdx, __) => AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 300),
+                          child: Text(
+                            _kPizzaJokes[jokeIdx],
+                            key: ValueKey(jokeIdx),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              height: 1.38,
+                              fontStyle: FontStyle.italic,
+                            ),
                           ),
                         ),
                       ),

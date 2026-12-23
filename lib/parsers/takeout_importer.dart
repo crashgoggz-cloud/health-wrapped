@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -12,6 +13,16 @@ import 'fitbit_parser.dart';
 import 'google_fit_parser.dart';
 import 'google_health_csv_parser.dart';
 import 'health_connect_parser.dart';
+
+// Hoisted filename RegExps (compiled once instead of per-entry during multi-thousand-file ZIP scans)
+final RegExp _perDayCsvRe = RegExp(r'^\d{4}-\d{2}-\d{2}\.csv$');
+final RegExp _fbStepsRe = RegExp(r'^(activities[-_])?steps[-_].*\.json$');
+final RegExp _fbExerciseRe = RegExp(r'^exercise[-_].*\.json$');
+final RegExp _fbSleepRe = RegExp(r'^sleep[-_].*\.json$');
+final RegExp _fbDistRe = RegExp(r'^(activities[-_])?distance[-_].*\.json$');
+final RegExp _fbCalRe = RegExp(r'^(activities[-_])?calories[-_].*\.json$');
+final RegExp _fbRhrRe = RegExp(r'^resting[-_]heart[-_]rate[-_].*\.json$');
+final RegExp _fbActiveRe = RegExp(r'^(moderately|very)[-_]active[-_]minutes[-_].*\.json$');
 
 enum HealthFileKind {
   hcSqlite(1),
@@ -37,88 +48,22 @@ enum HealthFileKind {
 /// Classifies a file path to decide whether & how to parse it.
 /// Returns null for unrelated Takeout files (e.g. Google Photos) so they are skipped without decompression.
 HealthFileKind? classifyHealthFile(String path) {
-  final norm = path.replaceAll('\\', '/');
-  final lower = norm.toLowerCase();
+  final lower = path.contains('\\') ? path.replaceAll('\\', '/').toLowerCase() : path.toLowerCase();
   if (lower.contains('__macosx/')) return null;
 
-  final base = lower.split('/').last;
-  if (base.isEmpty || base.startsWith('.')) return null;
+  final slashIdx = lower.lastIndexOf('/');
+  final base = slashIdx == -1 ? lower : lower.substring(slashIdx + 1);
+  if (base.isEmpty || base.codeUnitAt(0) == 0x2E) return null; // hidden dotfiles
 
-  if (!base.endsWith('.csv') &&
-      !base.endsWith('.json') &&
-      !base.endsWith('.tcx') &&
-      !base.endsWith('.db') &&
-      !base.endsWith('.sqlite')) {
-    return null;
-  }
-
-  // Health Connect SQLite DB
-  if (base.endsWith('.db') || base.endsWith('.sqlite')) {
-    return HealthFileKind.hcSqlite;
-  }
-
-  // Google Fit Daily Activity Summary CSV
-  if (base == 'daily activity metrics.csv' ||
-      base == 'daily summaries.csv' ||
-      (lower.contains('daily activity metrics') &&
-          base.endsWith('.csv') &&
-          !RegExp(r'^\d{4}-\d{2}-\d{2}\.csv$').hasMatch(base))) {
-    return HealthFileKind.gfitDailySummaryCsv;
-  }
-
-  // Google Fit per-day CSV (YYYY-MM-DD.csv)
-  if (lower.contains('daily activity metrics') &&
-      RegExp(r'^\d{4}-\d{2}-\d{2}\.csv$').hasMatch(base)) {
-    return HealthFileKind.gfitPerDayCsv;
-  }
-
-  // Google Fit All Sessions JSON
-  if (lower.contains('all sessions/') && base.endsWith('.json')) {
-    return HealthFileKind.gfitSessionJson;
-  }
-
-  // Google Fit Activities TCX
-  if (base.endsWith('.tcx')) {
-    return HealthFileKind.gfitTcx;
-  }
-
-  // Google Fit All Data raw/derived JSONs
-  if (base.endsWith('.json') &&
-      (base.startsWith('derived_com.google.') || base.startsWith('raw_com.google.')) &&
-      (base.contains('step_count') ||
-          base.contains('distance') ||
-          base.contains('calories') ||
-          base.contains('heart_rate'))) {
-    return HealthFileKind.gfitAllDataJson;
-  }
-
-  // Fitbit / Google Health JSON exports (both "-" and "_" styles)
-  if (base.endsWith('.json')) {
-    if (RegExp(r'^(activities[-_])?steps[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitStepsJson;
-    }
-    if (RegExp(r'^exercise[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitExerciseJson;
-    }
-    if (RegExp(r'^sleep[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitSleepJson;
-    }
-    if (RegExp(r'^(activities[-_])?distance[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitDistanceJson;
-    }
-    if (RegExp(r'^(activities[-_])?calories[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitCaloriesJson;
-    }
-    if (RegExp(r'^resting[-_]heart[-_]rate[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitRhrJson;
-    }
-    if (RegExp(r'^(moderately|very)[-_]active[-_]minutes[-_].*\.json$').hasMatch(base)) {
-      return HealthFileKind.fitbitActiveMinJson;
-    }
-  }
-
-  // Modern Google Health `_GoogleData` & Fitbit CSV exports
   if (base.endsWith('.csv')) {
+    if (base == 'daily activity metrics.csv' || base == 'daily summaries.csv') {
+      return HealthFileKind.gfitDailySummaryCsv;
+    }
+    if (lower.contains('daily activity metrics')) {
+      return _perDayCsvRe.hasMatch(base)
+          ? HealthFileKind.gfitPerDayCsv
+          : HealthFileKind.gfitDailySummaryCsv;
+    }
     if (base.contains('active_zone_minutes')) return HealthFileKind.fitbitAzmCsv;
     if (base.contains('step') ||
         base.contains('distance') ||
@@ -137,8 +82,29 @@ HealthFileKind? classifyHealthFile(String path) {
       }
       return HealthFileKind.googleHealthCsv;
     }
+    return null;
   }
 
+  if (base.endsWith('.json')) {
+    if (lower.contains('all sessions/')) {
+      return HealthFileKind.gfitSessionJson;
+    }
+    if ((base.startsWith('derived_com.google.') || base.startsWith('raw_com.google.')) &&
+        (base.contains('step_count') || base.contains('distance') || base.contains('calories'))) {
+      return HealthFileKind.gfitAllDataJson;
+    }
+    if (_fbStepsRe.hasMatch(base)) return HealthFileKind.fitbitStepsJson;
+    if (_fbExerciseRe.hasMatch(base)) return HealthFileKind.fitbitExerciseJson;
+    if (_fbSleepRe.hasMatch(base)) return HealthFileKind.fitbitSleepJson;
+    if (_fbDistRe.hasMatch(base)) return HealthFileKind.fitbitDistanceJson;
+    if (_fbCalRe.hasMatch(base)) return HealthFileKind.fitbitCaloriesJson;
+    if (_fbRhrRe.hasMatch(base)) return HealthFileKind.fitbitRhrJson;
+    if (_fbActiveRe.hasMatch(base)) return HealthFileKind.fitbitActiveMinJson;
+    return null;
+  }
+
+  if (base.endsWith('.tcx')) return HealthFileKind.gfitTcx;
+  if (base.endsWith('.db') || base.endsWith('.sqlite')) return HealthFileKind.hcSqlite;
   return null;
 }
 
@@ -189,6 +155,12 @@ class IsolateParseResult {
   final List<String> sampleEntries;
 }
 
+String _baseName(String path) {
+  final norm = path.contains('\\') ? path.replaceAll('\\', '/') : path;
+  final idx = norm.lastIndexOf('/');
+  return idx == -1 ? norm : norm.substring(idx + 1);
+}
+
 void _dispatchText(
   HealthFileKind kind,
   String text,
@@ -237,6 +209,7 @@ void _workerEntry(_WorkerRequest req) {
   final dataset = HealthDataset();
   final extractedDbs = <String>[];
   final openFiles = <String, RandomAccessFile>{};
+  final lfhScratch = Uint8List(30);
   var dbCounter = 0;
   var sinceLastReport = 0;
 
@@ -251,13 +224,13 @@ void _workerEntry(_WorkerRequest req) {
   try {
     for (final item in req.zipItems) {
       final entry = item.entry;
-      final baseName = entry.entryPath.split('/').last;
+      final baseName = _baseName(entry.entryPath);
       try {
         final raf = openFiles.putIfAbsent(
           entry.zipPath,
           () => File(entry.zipPath).openSync(mode: FileMode.read),
         );
-        final bytes = readZipEntryBytesSync(raf, entry);
+        final bytes = readZipEntryBytesSync(raf, entry, lfhScratch: lfhScratch);
         if (item.kind == HealthFileKind.hcSqlite) {
           final outPath = '${req.tempDirPath}/hc_temp_${req.workerId}_${dbCounter++}.db';
           File(outPath).writeAsBytesSync(bytes, flush: true);
@@ -275,8 +248,7 @@ void _workerEntry(_WorkerRequest req) {
     for (final item in req.looseItems) {
       try {
         final text = File(item.path).readAsStringSync();
-        final baseName = item.path.replaceAll('\\', '/').split('/').last;
-        _dispatchText(item.kind, text, item.path, baseName, dataset);
+        _dispatchText(item.kind, text, item.path, _baseName(item.path), dataset);
       } catch (_) {
         // Skip unreadable file
       }
@@ -338,7 +310,7 @@ _WorkPlan _planWorkSync(List<String> filePaths) {
       }
     } else {
       if (sampleEntries.length < 6) {
-        sampleEntries.add(path.replaceAll('\\', '/').split('/').last);
+        sampleEntries.add(_baseName(path));
       }
       final kind = classifyHealthFile(path);
       if (kind == null) continue;
@@ -363,7 +335,8 @@ _WorkPlan _planWorkSync(List<String> filePaths) {
     );
   }
 
-  zipItems.sort((a, b) => a.kind.priority.compareTo(b.kind.priority));
+  // Sort largest uncompressed files first for optimal LPT multi-core bin packing
+  zipItems.sort((a, b) => b.entry.uncompressedSize.compareTo(a.entry.uncompressedSize));
 
   return _WorkPlan(
     zipItems: zipItems,
@@ -379,18 +352,19 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
   final dataset = HealthDataset();
   final extractedDbs = <String>[];
   final openFiles = <String, RandomAccessFile>{};
+  final lfhScratch = Uint8List(30);
   var dbCounter = 0;
 
   try {
     for (final item in plan.zipItems) {
       final entry = item.entry;
-      final baseName = entry.entryPath.split('/').last;
+      final baseName = _baseName(entry.entryPath);
       try {
         final raf = openFiles.putIfAbsent(
           entry.zipPath,
           () => File(entry.zipPath).openSync(mode: FileMode.read),
         );
-        final bytes = readZipEntryBytesSync(raf, entry);
+        final bytes = readZipEntryBytesSync(raf, entry, lfhScratch: lfhScratch);
         if (item.kind == HealthFileKind.hcSqlite) {
           final outPath = '$tempDirPath/hc_temp_${dbCounter++}.db';
           File(outPath).writeAsBytesSync(bytes, flush: true);
@@ -405,8 +379,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
     for (final item in plan.looseItems) {
       try {
         final text = File(item.path).readAsStringSync();
-        final baseName = item.path.replaceAll('\\', '/').split('/').last;
-        _dispatchText(item.kind, text, item.path, baseName, dataset);
+        _dispatchText(item.kind, text, item.path, _baseName(item.path), dataset);
       } catch (_) {}
     }
   } finally {
@@ -420,7 +393,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
   return IsolateParseResult(dataset, extractedDbs, plan.directDbPaths, plan.sampleEntries);
 }
 
-/// Multi-core parallel Isolate parser with live file-count progress callbacks.
+/// Multi-core parallel Isolate parser with LPT byte-load balancing and live file-count progress.
 Future<IsolateParseResult> parseFilesParallel(
   List<String> filePaths,
   String tempDirPath, {
@@ -435,17 +408,27 @@ Future<IsolateParseResult> parseFilesParallel(
 
   onFileProgress?.call(0, totalFiles);
 
-  // Use up to 4 parallel workers when enough files exist to benefit from concurrency
-  final workerCount = totalFiles < 12
-      ? 1
-      : min(4, max(1, Platform.numberOfProcessors));
+  var totalBytes = 0;
+  for (final item in plan.zipItems) {
+    totalBytes += item.entry.uncompressedSize;
+  }
+
+  // Spawn up to 4 parallel workers when file count OR byte volume benefits from concurrency
+  final useParallel = totalFiles >= 12 || (totalFiles >= 4 && totalBytes >= 1024 * 1024);
+  final workerCount = useParallel ? min(4, min(totalFiles, max(1, Platform.numberOfProcessors))) : 1;
 
   final zipShards = List.generate(workerCount, (_) => <_ZipWorkItem>[]);
   final looseShards = List.generate(workerCount, (_) => <_LooseWorkItem>[]);
+  final workerLoads = List<int>.filled(workerCount, 0);
 
-  // Round-robin sharding balances file sizes across cores
-  for (var i = 0; i < plan.zipItems.length; i++) {
-    zipShards[i % workerCount].add(plan.zipItems[i]);
+  // Greedy LPT bin-packing: assign each file (already sorted largest-first) to the lightest worker
+  for (final item in plan.zipItems) {
+    var bestW = 0;
+    for (var w = 1; w < workerCount; w++) {
+      if (workerLoads[w] < workerLoads[bestW]) bestW = w;
+    }
+    zipShards[bestW].add(item);
+    workerLoads[bestW] += max(4096, item.entry.uncompressedSize);
   }
   for (var i = 0; i < plan.looseItems.length; i++) {
     looseShards[i % workerCount].add(plan.looseItems[i]);
@@ -498,15 +481,16 @@ Future<IsolateParseResult> parseFilesParallel(
 }
 
 void finalizeDataset(HealthDataset dataset) {
-  // Deduplicate workouts (e.g., same workout present in Google Fit Sessions JSON and TCX)
+  // O(N) sliding-window workout deduplication (since workouts are sorted by startTimeMs)
   dataset.workouts.sort((a, b) => a.startTimeMs.compareTo(b.startTimeMs));
+  const dupWindowMs = 3 * 60 * 1000;
   final keptWorkouts = <WorkoutRecord>[];
   for (final w in dataset.workouts) {
     WorkoutRecord? dup;
-    for (final k in keptWorkouts) {
-      if (k.date == w.date &&
-          k.name == w.name &&
-          (k.startTimeMs - w.startTimeMs).abs() < 3 * 60 * 1000) {
+    for (var j = keptWorkouts.length - 1; j >= 0; j--) {
+      final k = keptWorkouts[j];
+      if (w.startTimeMs - k.startTimeMs >= dupWindowMs) break;
+      if (k.date == w.date && k.name == w.name) {
         dup = k;
         break;
       }
@@ -533,9 +517,6 @@ void finalizeDataset(HealthDataset dataset) {
       sleepByDate[s.date] = s;
     } else {
       existing.efficiency ??= s.efficiency;
-      if (existing.deepMin == 0) existing.deepMin = s.deepMin;
-      if (existing.remMin == 0) existing.remMin = s.remMin;
-      if (existing.lightMin == 0) existing.lightMin = s.lightMin;
     }
   }
   dataset.sleepSessions

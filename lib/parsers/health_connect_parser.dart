@@ -77,76 +77,65 @@ Future<List<Map<String, Object?>>> _querySafe(Database db, String sql) async {
 
 /// Parses an Android Health Connect exported SQLite database (`health_connect_export.db`)
 /// completely on-device using Android's native SQLite runtime via `sqflite`.
+/// Uses native SQL `GROUP BY` daily aggregation for high-volume tables (steps, distance,
+/// calories, resting HR) to avoid marshaling 100k+ individual rows across MethodChannel.
 Future<void> parseHealthConnectSqliteFile(String dbPath, HealthDataset dataset) async {
   final db = await openReadOnlyDatabase(dbPath);
   try {
     var anyData = false;
 
-    // 1. Steps
+    // 1. Steps — aggregated natively in SQLite C engine
     final stepRows = await _querySafe(
       db,
-      'SELECT start_time, count FROM steps_record_table WHERE count > 0',
+      "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, SUM(count) AS total "
+      'FROM steps_record_table WHERE count > 0 AND start_time > 0 GROUP BY d',
     );
-    if (stepRows.isNotEmpty) {
-      final dailySteps = <String, int>{};
-      for (final r in stepRows) {
-        final dk = toDateKey(r['start_time']);
-        final c = toIntSafe(r['count']);
-        if (dk == null || c <= 0) continue;
-        dailySteps[dk] = (dailySteps[dk] ?? 0) + c;
-      }
-      for (final e in dailySteps.entries) {
-        final day = dataset.ensureDay(e.key);
-        if (e.value > day.steps) day.steps = e.value;
-      }
+    for (final r in stepRows) {
+      final dk = r['d']?.toString();
+      final total = toIntSafe(r['total']);
+      if (dk == null || dk.length != 10 || total <= 0) continue;
+      final day = dataset.ensureDay(dk);
+      if (total > day.steps) day.steps = total;
       anyData = true;
     }
 
-    // 2. Distance (meters)
+    // 2. Distance (meters) — aggregated natively in SQLite
     final distRows = await _querySafe(
       db,
-      'SELECT start_time, distance FROM distance_record_table WHERE distance > 0',
+      "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, SUM(distance) AS total "
+      'FROM distance_record_table WHERE distance > 0 AND start_time > 0 GROUP BY d',
     );
-    if (distRows.isNotEmpty) {
-      final dailyDist = <String, double>{};
-      for (final r in distRows) {
-        final dk = toDateKey(r['start_time']);
-        final d = toDoubleSafe(r['distance']);
-        if (dk == null || d <= 0) continue;
-        dailyDist[dk] = (dailyDist[dk] ?? 0) + d;
-      }
-      for (final e in dailyDist.entries) {
-        final day = dataset.ensureDay(e.key);
-        if (e.value > day.distanceM) day.distanceM = e.value;
-      }
+    for (final r in distRows) {
+      final dk = r['d']?.toString();
+      final total = toDoubleSafe(r['total']);
+      if (dk == null || dk.length != 10 || total <= 0) continue;
+      final day = dataset.ensureDay(dk);
+      if (total > day.distanceM) day.distanceM = total;
       anyData = true;
     }
 
-    // 3. Calories
+    // 3. Calories — aggregated natively in SQLite (normalizing per-row cal vs kcal)
     var calRows = await _querySafe(
       db,
-      'SELECT start_time, energy FROM total_calories_burned_record_table WHERE energy > 0',
+      "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, "
+      'SUM(CASE WHEN energy > 50000 THEN energy / 1000.0 ELSE energy END) AS total '
+      'FROM total_calories_burned_record_table WHERE energy > 0 AND start_time > 0 GROUP BY d',
     );
     if (calRows.isEmpty) {
       calRows = await _querySafe(
         db,
-        'SELECT start_time, energy FROM active_calories_burned_record_table WHERE energy > 0',
+        "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, "
+        'SUM(CASE WHEN energy > 50000 THEN energy / 1000.0 ELSE energy END) AS total '
+        'FROM active_calories_burned_record_table WHERE energy > 0 AND start_time > 0 GROUP BY d',
       );
     }
-    if (calRows.isNotEmpty) {
-      final dailyCals = <String, double>{};
-      for (final r in calRows) {
-        final dk = toDateKey(r['start_time']);
-        var e = toDoubleSafe(r['energy']);
-        if (dk == null || e <= 0) continue;
-        if (e > 50000) e = e / 1000.0; // calories -> kcal
-        dailyCals[dk] = (dailyCals[dk] ?? 0) + e;
-      }
-      for (final entry in dailyCals.entries) {
-        final day = dataset.ensureDay(entry.key);
-        final kcal = entry.value > 30000 ? entry.value / 1000.0 : entry.value;
-        if (kcal > day.calories) day.calories = kcal;
-      }
+    for (final r in calRows) {
+      final dk = r['d']?.toString();
+      final raw = toDoubleSafe(r['total']);
+      if (dk == null || dk.length != 10 || raw <= 0) continue;
+      final kcal = raw > 30000 ? raw / 1000.0 : raw;
+      final day = dataset.ensureDay(dk);
+      if (kcal > day.calories) day.calories = kcal;
       anyData = true;
     }
 
@@ -191,29 +180,34 @@ Future<void> parseHealthConnectSqliteFile(String dbPath, HealthDataset dataset) 
       final dk = toDateKey(endMs > 0 ? endMs : startMs);
       if (dk == null || durationMin < 60 || durationMin > 1440) continue;
 
-      final startDt = DateTime.fromMillisecondsSinceEpoch(startMs);
+      final roundedMin = durationMin.round();
       final day = dataset.ensureDay(dk);
-      if (durationMin.round() > day.sleepMinutes) {
-        day.sleepMinutes = durationMin.round();
+      if (roundedMin > day.sleepMinutes) {
+        day.sleepMinutes = roundedMin;
       }
       dataset.sleepSessions.add(SleepRecord(
         date: dk,
-        durationMin: durationMin.round(),
-        startHour: startDt.hour + startDt.minute / 60.0,
+        durationMin: roundedMin,
       ));
       anyData = true;
     }
 
-    // 6. Resting Heart Rate
+    // 6. Resting Heart Rate — aggregated natively in SQLite
     final rhrRows = await _querySafe(
       db,
-      'SELECT time, beats_per_minute FROM resting_heart_rate_record_table WHERE beats_per_minute > 30',
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, "
+      'SUM(beats_per_minute) AS bpm_sum, COUNT(*) AS bpm_cnt '
+      'FROM resting_heart_rate_record_table '
+      'WHERE beats_per_minute >= 30 AND beats_per_minute <= 150 AND time > 0 GROUP BY d',
     );
     for (final r in rhrRows) {
-      final dk = toDateKey(r['time']);
-      final bpm = toDoubleSafe(r['beats_per_minute']);
-      if (dk == null || bpm < 30 || bpm > 150) continue;
-      dataset.ensureDay(dk).restingHr.add(bpm);
+      final dk = r['d']?.toString();
+      final sum = toDoubleSafe(r['bpm_sum']);
+      final cnt = toIntSafe(r['bpm_cnt']);
+      if (dk == null || dk.length != 10 || cnt <= 0) continue;
+      final day = dataset.ensureDay(dk);
+      day.restingHrSum += sum;
+      day.restingHrCount += cnt;
       anyData = true;
     }
 

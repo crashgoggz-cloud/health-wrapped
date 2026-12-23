@@ -8,9 +8,13 @@ class DailyMetric {
   int activeMinutes = 0;
   int heartPoints = 0;
   int sleepMinutes = 0;
-  final List<double> restingHr = [];
-  final List<double> avgHr = [];
-  final List<double> weightKg = [];
+  double restingHrSum = 0;
+  int restingHrCount = 0;
+
+  void addRestingHr(double bpm) {
+    restingHrSum += bpm;
+    restingHrCount++;
+  }
 }
 
 class WorkoutRecord {
@@ -44,19 +48,11 @@ class SleepRecord {
     required this.date,
     required this.durationMin,
     this.efficiency,
-    this.deepMin = 0,
-    this.remMin = 0,
-    this.lightMin = 0,
-    this.startHour,
   });
 
   final String date; // YYYY-MM-DD
   final int durationMin;
   int? efficiency;
-  int deepMin;
-  int remMin;
-  int lightMin;
-  final double? startHour;
 }
 
 class HealthDataset {
@@ -78,20 +74,18 @@ class HealthDataset {
     for (final entry in other.daily.entries) {
       final src = entry.value;
       final dst = ensureDay(entry.key);
-      // For steps/distance/calories from sharded per-day/per-month files:
-      // Distinct files on the same day (e.g. two shards) take max if daily summary or sum?
-      // Each single file already accumulates its own full day total before writing to `src`,
-      // and Google Health/Fitbit files are partitioned by day/month so max prevents double-counting
-      // between overlapping Fit + Fitbit sources on the same date!
+      // Each file accumulates its full day total before writing to `src`; taking max
+      // prevents double-counting between overlapping Fit + Fitbit sources on the same date.
       if (src.steps > dst.steps) dst.steps = src.steps;
       if (src.distanceM > dst.distanceM) dst.distanceM = src.distanceM;
       if (src.calories > dst.calories) dst.calories = src.calories;
       if (src.activeMinutes > dst.activeMinutes) dst.activeMinutes = src.activeMinutes;
       if (src.heartPoints > dst.heartPoints) dst.heartPoints = src.heartPoints;
       if (src.sleepMinutes > dst.sleepMinutes) dst.sleepMinutes = src.sleepMinutes;
-      if (src.restingHr.isNotEmpty) dst.restingHr.addAll(src.restingHr);
-      if (src.avgHr.isNotEmpty) dst.avgHr.addAll(src.avgHr);
-      if (src.weightKg.isNotEmpty) dst.weightKg.addAll(src.weightKg);
+      if (src.restingHrCount > 0) {
+        dst.restingHrSum += src.restingHrSum;
+        dst.restingHrCount += src.restingHrCount;
+      }
     }
 
     if (other.workouts.isNotEmpty) workouts.addAll(other.workouts);

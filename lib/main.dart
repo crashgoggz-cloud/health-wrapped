@@ -9,11 +9,11 @@ import 'screens/home_screen.dart';
 Future<void> _cleanupTempShareCards() async {
   try {
     final dir = await getTemporaryDirectory();
-    for (final entity in dir.listSync()) {
+    await for (final entity in dir.list()) {
       if (entity is File) {
         final name = entity.path.split('/').last;
         if (name.startsWith('health_wrapped_') || name.startsWith('hc_temp_')) {
-          entity.deleteSync();
+          await entity.delete();
         }
       }
     }

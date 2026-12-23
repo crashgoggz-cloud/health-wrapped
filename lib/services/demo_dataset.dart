@@ -47,7 +47,7 @@ HealthDataset generateDemoDataset() {
     return catalog.first;
   }
 
-  for (final year in [2025, 2026]) {
+  for (final year in const [2025, 2026]) {
     final start = DateTime(year, 1, 1);
     final end = year == 2026 ? DateTime(2026, 12, 21) : DateTime(2025, 12, 31);
 
@@ -80,9 +80,8 @@ HealthDataset generateDemoDataset() {
         ..distanceM = distanceM
         ..calories = calories
         ..activeMinutes = activeMin
-        ..heartPoints = heartPts;
-      day.restingHr.add(rhr);
-      day.avgHr.add(rhr + 18 + rand.nextInt(14));
+        ..heartPoints = heartPts
+        ..addRestingHr(rhr);
 
       if (rand.nextDouble() < 0.88) {
         final sleepMin = (395 + rand.nextDouble() * 105 + ((dow == 0 || dow == 6) ? 28 : 0)).round();
@@ -91,10 +90,6 @@ HealthDataset generateDemoDataset() {
           date: dateKey,
           durationMin: sleepMin,
           efficiency: 85 + rand.nextInt(11),
-          deepMin: (sleepMin * (0.16 + rand.nextDouble() * 0.06)).round(),
-          remMin: (sleepMin * (0.21 + rand.nextDouble() * 0.05)).round(),
-          lightMin: (sleepMin * 0.55).round(),
-          startHour: 22.5 + rand.nextDouble() * 1.8,
         ));
       }
 

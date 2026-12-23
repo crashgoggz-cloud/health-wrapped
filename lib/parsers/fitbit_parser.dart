@@ -14,18 +14,18 @@ List<dynamic>? _decodeList(String text) {
 
 bool _isZeroRaw(dynamic raw) {
   if (raw == null || raw == 0 || raw == 0.0) return true;
-  if (raw is String && (raw == '0' || raw == '0.0' || raw == '0.00' || raw.isEmpty)) {
-    return true;
-  }
+  if (raw is String && isZeroOrEmptyValue(raw)) return true;
   return false;
 }
 
-void parseFitbitStepsJson(String text, HealthDataset dataset) {
+/// Shared fast accumulator for Fitbit time-series JSON arrays (`steps`, `distance`, `calories`).
+Map<String, double>? _accumulateFitbitSeries(String text) {
   final arr = _decodeList(text);
-  if (arr == null || arr.isEmpty) return;
+  if (arr == null || arr.isEmpty) return null;
 
   final dailyTotals = <String, double>{};
-  for (final item in arr) {
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
     if (item is! Map) continue;
     final rawVal = item['value'];
     if (_isZeroRaw(rawVal)) continue;
@@ -35,6 +35,12 @@ void parseFitbitStepsJson(String text, HealthDataset dataset) {
     if (dk == null) continue;
     dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
   }
+  return dailyTotals.isEmpty ? null : dailyTotals;
+}
+
+void parseFitbitStepsJson(String text, HealthDataset dataset) {
+  final dailyTotals = _accumulateFitbitSeries(text);
+  if (dailyTotals == null) return;
 
   for (final entry in dailyTotals.entries) {
     final day = dataset.ensureDay(entry.key);
@@ -42,27 +48,13 @@ void parseFitbitStepsJson(String text, HealthDataset dataset) {
     if (rounded > day.steps) day.steps = rounded;
   }
 
-  if (dailyTotals.isNotEmpty) {
-    dataset.sources.add('Fitbit');
-    dataset.filesParsed++;
-  }
+  dataset.sources.add('Fitbit');
+  dataset.filesParsed++;
 }
 
 void parseFitbitDistanceJson(String text, HealthDataset dataset) {
-  final arr = _decodeList(text);
-  if (arr == null || arr.isEmpty) return;
-
-  final dailyTotals = <String, double>{};
-  for (final item in arr) {
-    if (item is! Map) continue;
-    final rawVal = item['value'];
-    if (_isZeroRaw(rawVal)) continue;
-    final v = toDoubleSafe(rawVal);
-    if (v <= 0) continue;
-    final dk = toDateKey(item['dateTime']);
-    if (dk == null) continue;
-    dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-  }
+  final dailyTotals = _accumulateFitbitSeries(text);
+  if (dailyTotals == null) return;
 
   for (final entry in dailyTotals.entries) {
     final day = dataset.ensureDay(entry.key);
@@ -76,37 +68,21 @@ void parseFitbitDistanceJson(String text, HealthDataset dataset) {
     if (meters > day.distanceM) day.distanceM = meters;
   }
 
-  if (dailyTotals.isNotEmpty) {
-    dataset.sources.add('Fitbit');
-    dataset.filesParsed++;
-  }
+  dataset.sources.add('Fitbit');
+  dataset.filesParsed++;
 }
 
 void parseFitbitCaloriesJson(String text, HealthDataset dataset) {
-  final arr = _decodeList(text);
-  if (arr == null || arr.isEmpty) return;
-
-  final dailyTotals = <String, double>{};
-  for (final item in arr) {
-    if (item is! Map) continue;
-    final rawVal = item['value'];
-    if (_isZeroRaw(rawVal)) continue;
-    final v = toDoubleSafe(rawVal);
-    if (v <= 0) continue;
-    final dk = toDateKey(item['dateTime']);
-    if (dk == null) continue;
-    dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-  }
+  final dailyTotals = _accumulateFitbitSeries(text);
+  if (dailyTotals == null) return;
 
   for (final entry in dailyTotals.entries) {
     final day = dataset.ensureDay(entry.key);
     if (entry.value > day.calories) day.calories = entry.value;
   }
 
-  if (dailyTotals.isNotEmpty) {
-    dataset.sources.add('Fitbit');
-    dataset.filesParsed++;
-  }
+  dataset.sources.add('Fitbit');
+  dataset.filesParsed++;
 }
 
 void parseFitbitActiveMinutesJson(String text, String fileName, HealthDataset dataset) {
@@ -117,7 +93,8 @@ void parseFitbitActiveMinutesJson(String text, String fileName, HealthDataset da
   if (arr == null || arr.isEmpty) return;
 
   var added = 0;
-  for (final item in arr) {
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
     if (item is! Map) continue;
     final rawVal = item['value'];
     if (_isZeroRaw(rawVal)) continue;
@@ -170,7 +147,8 @@ void parseFitbitExerciseJson(String text, HealthDataset dataset) {
   if (arr == null || arr.isEmpty) return;
 
   var added = 0;
-  for (final ex in arr) {
+  for (var i = 0; i < arr.length; i++) {
+    final ex = arr[i];
     if (ex is! Map) continue;
     final name = normalizeActivityName((ex['activityName'] ?? ex['activityTypeName'])?.toString());
     if (name == null) continue;
@@ -198,12 +176,13 @@ void parseFitbitExerciseJson(String text, HealthDataset dataset) {
 
     final calories = toDoubleSafe(ex['calories']);
     final avgHr = toDoubleSafe(ex['averageHeartRate']);
+    final startMs = startDt?.millisecondsSinceEpoch ?? 0;
 
     dataset.workouts.add(WorkoutRecord(
-      id: 'fitbit-ex-${ex['logId'] ?? '$dk-${startDt?.millisecondsSinceEpoch ?? 0}-$name'}',
+      id: 'fitbit-ex-${ex['logId'] ?? '$dk-$startMs-$name'}',
       name: name,
       date: dk,
-      startTimeMs: startDt?.millisecondsSinceEpoch ?? 0,
+      startTimeMs: startMs,
       durationMin: durationMin,
       calories: calories,
       distanceM: distanceM,
@@ -224,7 +203,8 @@ void parseFitbitSleepJson(String text, HealthDataset dataset) {
   if (arr == null || arr.isEmpty) return;
 
   var added = 0;
-  for (final s in arr) {
+  for (var i = 0; i < arr.length; i++) {
+    final s = arr[i];
     if (s is! Map) continue;
     final dk = toDateKey(s['dateOfSleep'] ?? s['endTime'] ?? s['startTime']);
     if (dk == null) continue;
@@ -235,27 +215,17 @@ void parseFitbitSleepJson(String text, HealthDataset dataset) {
     }
     if (minsAsleep < 60 || minsAsleep > 1440) continue;
 
-    final startDt = parseTimestamp(s['startTime']);
-    final levels = s['levels'];
-    final summary = (levels is Map && levels['summary'] is Map) ? levels['summary'] as Map : const {};
-    final deepMin = toIntSafe((summary['deep'] is Map) ? summary['deep']['minutes'] : 0);
-    final remMin = toIntSafe((summary['rem'] is Map) ? summary['rem']['minutes'] : 0);
-    final lightMin = toIntSafe((summary['light'] is Map) ? summary['light']['minutes'] : 0);
     final eff = toIntSafe(s['efficiency']);
-
+    final roundedMin = minsAsleep.round();
     final day = dataset.ensureDay(dk);
-    if (minsAsleep.round() > day.sleepMinutes) {
-      day.sleepMinutes = minsAsleep.round();
+    if (roundedMin > day.sleepMinutes) {
+      day.sleepMinutes = roundedMin;
     }
 
     dataset.sleepSessions.add(SleepRecord(
       date: dk,
-      durationMin: minsAsleep.round(),
+      durationMin: roundedMin,
       efficiency: eff > 0 ? eff : null,
-      deepMin: deepMin,
-      remMin: remMin,
-      lightMin: lightMin,
-      startHour: startDt != null ? startDt.hour + startDt.minute / 60.0 : null,
     ));
     added++;
   }
@@ -271,56 +241,16 @@ void parseFitbitRestingHrJson(String text, HealthDataset dataset) {
   if (arr == null || arr.isEmpty) return;
 
   var added = 0;
-  for (final item in arr) {
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
     if (item is! Map) continue;
     final valObj = item['value'];
     final bpm = toDoubleSafe(valObj is Map ? valObj['value'] : valObj);
     if (bpm < 30 || bpm > 150) continue;
     final dk = toDateKey(item['dateTime'] ?? (valObj is Map ? valObj['date'] : null));
     if (dk == null) continue;
-    dataset.ensureDay(dk).restingHr.add(bpm);
+    dataset.ensureDay(dk).addRestingHr(bpm);
     added++;
-  }
-
-  if (added > 0) {
-    dataset.sources.add('Fitbit');
-    dataset.filesParsed++;
-  }
-}
-
-void parseFitbitGenericCsv(String text, String fileName, HealthDataset dataset) {
-  final rows = parseCsv(text);
-  if (rows.isEmpty) return;
-
-  final lower = fileName.toLowerCase();
-  var added = 0;
-
-  if (lower.contains('step')) {
-    final dailyTotals = <String, double>{};
-    for (final r in rows) {
-      final dk = toDateKey(r['timestamp'] ?? r['date'] ?? r['date_time'] ?? r['start_time']);
-      final v = toDoubleSafe(r['steps'] ?? r['count'] ?? r['value']);
-      if (dk == null || v <= 0) continue;
-      dailyTotals[dk] = (dailyTotals[dk] ?? 0) + v;
-    }
-    for (final entry in dailyTotals.entries) {
-      final day = dataset.ensureDay(entry.key);
-      if (entry.value.round() > day.steps) day.steps = entry.value.round();
-      added++;
-    }
-  } else if (lower.contains('sleep_score')) {
-    for (final r in rows) {
-      final dk = toDateKey(r['timestamp'] ?? r['date']);
-      final score = toIntSafe(r['overall_score']);
-      if (dk == null || score <= 0) continue;
-      for (final s in dataset.sleepSessions) {
-        if (s.date == dk && s.efficiency == null) {
-          s.efficiency = score;
-          added++;
-          break;
-        }
-      }
-    }
   }
 
   if (added > 0) {

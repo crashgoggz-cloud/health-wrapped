@@ -30,9 +30,11 @@ class GiantPizzaOrbit extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          CustomPaint(
-            size: Size(size + 28, size + 28),
-            painter: _GiantPizzaPainter(accentColor: accentColor),
+          RepaintBoundary(
+            child: CustomPaint(
+              size: Size(size + 28, size + 28),
+              painter: _GiantPizzaPainter(accentColor: accentColor),
+            ),
           ),
           // Horizontal diameter badge across the center of the pizza
           Column(
@@ -134,6 +136,20 @@ class _GiantPizzaPainter extends CustomPainter {
   const _GiantPizzaPainter({required this.accentColor});
   final Color accentColor;
 
+  static final Paint _crustOuterPaint = Paint()..color = const Color(0xFFE08E3B);
+  static final Paint _crustInnerPaint = Paint()..color = const Color(0xFFF3B05A);
+  static final Paint _saucePaint = Paint()..color = const Color(0xFFD6362B);
+  static final Paint _cheesePaint = Paint()..color = const Color(0xFFFDD663);
+  static final Paint _slicePaint = Paint()
+    ..color = const Color(0x45B45309)
+    ..strokeWidth = 1.2;
+  static final Paint _pepPaint = Paint()..color = const Color(0xFFC82829);
+  static final Paint _pepHighlight = Paint()..color = const Color(0x55FF8A80);
+  static final Paint _basilPaint = Paint()..color = const Color(0xFF22C55E);
+  static final Paint _diamLine = Paint()
+    ..color = Colors.white.withAlpha(210)
+    ..strokeWidth = 1.6;
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2 - 4);
@@ -160,14 +176,9 @@ class _GiantPizzaPainter extends CustomPainter {
 
     const dashCount = 36;
     const sweep = (2 * pi) / dashCount;
+    final orbitRect = Rect.fromCircle(center: center, radius: outerOrbitR);
     for (var i = 0; i < dashCount; i++) {
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: outerOrbitR),
-        i * sweep,
-        sweep * 0.55,
-        false,
-        orbitPaint,
-      );
+      canvas.drawArc(orbitRect, i * sweep, sweep * 0.55, false, orbitPaint);
     }
 
     // Orbit direction dot on top-right
@@ -179,47 +190,28 @@ class _GiantPizzaPainter extends CustomPainter {
     canvas.drawCircle(dotPos, 5.0, Paint()..color = accentColor);
 
     // 3. Golden crust ring
-    canvas.drawCircle(
-      center,
-      pizzaR,
-      Paint()..color = const Color(0xFFE08E3B),
-    );
-    canvas.drawCircle(
-      center,
-      pizzaR * 0.94,
-      Paint()..color = const Color(0xFFF3B05A),
-    );
+    canvas.drawCircle(center, pizzaR, _crustOuterPaint);
+    canvas.drawCircle(center, pizzaR * 0.94, _crustInnerPaint);
 
     // 4. Tomato sauce ring
-    canvas.drawCircle(
-      center,
-      pizzaR * 0.84,
-      Paint()..color = const Color(0xFFD6362B),
-    );
+    canvas.drawCircle(center, pizzaR * 0.84, _saucePaint);
 
     // 5. Melted mozzarella cheese base
-    canvas.drawCircle(
-      center,
-      pizzaR * 0.78,
-      Paint()..color = const Color(0xFFFDD663),
-    );
+    canvas.drawCircle(center, pizzaR * 0.78, _cheesePaint);
 
     // 6. Subtle 8-slice cut lines
-    final slicePaint = Paint()
-      ..color = const Color(0x45B45309)
-      ..strokeWidth = 1.2;
     for (var i = 0; i < 4; i++) {
       final a = i * pi / 4;
+      final dx = pizzaR * 0.82 * cos(a);
+      final dy = pizzaR * 0.82 * sin(a);
       canvas.drawLine(
-        Offset(center.dx - pizzaR * 0.82 * cos(a), center.dy - pizzaR * 0.82 * sin(a)),
-        Offset(center.dx + pizzaR * 0.82 * cos(a), center.dy + pizzaR * 0.82 * sin(a)),
-        slicePaint,
+        Offset(center.dx - dx, center.dy - dy),
+        Offset(center.dx + dx, center.dy + dy),
+        _slicePaint,
       );
     }
 
     // 7. Pepperoni slices arranged cleanly around the pie
-    final pepPaint = Paint()..color = const Color(0xFFC82829);
-    final pepHighlight = Paint()..color = const Color(0x55FF8A80);
     const pepCoords = <Offset>[
       Offset(-0.46, -0.36),
       Offset(0.05, -0.52),
@@ -229,49 +221,31 @@ class _GiantPizzaPainter extends CustomPainter {
       Offset(-0.18, 0.50),
       Offset(0.24, 0.48),
     ];
+    final pr = pizzaR * 0.135;
     for (final p in pepCoords) {
       final pos = Offset(center.dx + p.dx * pizzaR, center.dy + p.dy * pizzaR);
-      final pr = pizzaR * 0.135;
-      canvas.drawCircle(pos, pr, pepPaint);
-      canvas.drawCircle(Offset(pos.dx - pr * 0.25, pos.dy - pr * 0.25), pr * 0.25, pepHighlight);
+      canvas.drawCircle(pos, pr, _pepPaint);
+      canvas.drawCircle(Offset(pos.dx - pr * 0.25, pos.dy - pr * 0.25), pr * 0.25, _pepHighlight);
     }
 
     // 8. Fresh basil leaf accents
-    final basilPaint = Paint()..color = const Color(0xFF22C55E);
     const basilCoords = <Offset>[
       Offset(-0.22, -0.48),
       Offset(0.32, -0.44),
       Offset(-0.36, 0.44),
       Offset(0.38, 0.04),
     ];
+    final bw = pizzaR * 0.13;
+    final bh = pizzaR * 0.075;
     for (final b in basilCoords) {
       final pos = Offset(center.dx + b.dx * pizzaR, center.dy + b.dy * pizzaR);
-      canvas.drawOval(
-        Rect.fromCenter(center: pos, width: pizzaR * 0.13, height: pizzaR * 0.075),
-        basilPaint,
-      );
+      canvas.drawOval(Rect.fromCenter(center: pos, width: bw, height: bh), _basilPaint);
     }
 
-    // 9. Horizontal dashed diameter measurement line right through center
-    final diamLine = Paint()
-      ..color = Colors.white.withAlpha(210)
-      ..strokeWidth = 1.6;
-    canvas.drawLine(
-      Offset(center.dx - pizzaR, center.dy),
-      Offset(center.dx + pizzaR, center.dy),
-      diamLine,
-    );
-    // End ticks on crust edge
-    canvas.drawLine(
-      Offset(center.dx - pizzaR, center.dy - 7),
-      Offset(center.dx - pizzaR, center.dy + 7),
-      diamLine,
-    );
-    canvas.drawLine(
-      Offset(center.dx + pizzaR, center.dy - 7),
-      Offset(center.dx + pizzaR, center.dy + 7),
-      diamLine,
-    );
+    // 9. Horizontal diameter measurement line right through center
+    canvas.drawLine(Offset(center.dx - pizzaR, center.dy), Offset(center.dx + pizzaR, center.dy), _diamLine);
+    canvas.drawLine(Offset(center.dx - pizzaR, center.dy - 7), Offset(center.dx - pizzaR, center.dy + 7), _diamLine);
+    canvas.drawLine(Offset(center.dx + pizzaR, center.dy - 7), Offset(center.dx + pizzaR, center.dy + 7), _diamLine);
   }
 
   @override
