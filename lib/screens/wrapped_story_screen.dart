@@ -1600,6 +1600,76 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
                 ),
               ],
             ),
+            if (_report.avgDailyHotdogs > 0) ...[
+              const SizedBox(height: 10),
+              _glassCard(
+                palette,
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const HotdogVector(width: 20, height: 11),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'HOTDOG INDEX',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.accent,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.3,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '${formatInt(_report.avgDailyHotdogs)} / day',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(5, (idx) {
+                            final filled = idx < (_report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: HotdogVector(width: 18, height: 11, filled: filled),
+                            );
+                          }),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          '${_report.totalYearHotdogs >= 1000000 ? '${(_report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(_report.totalYearHotdogs)} all year',
+                          style: TextStyle(color: palette.textMuted, fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (top5.isNotEmpty) ...[
               const SizedBox(height: 10),
               _glassCard(

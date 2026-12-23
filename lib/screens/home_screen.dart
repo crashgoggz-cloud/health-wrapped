@@ -35,7 +35,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
-  static const String _fallbackRev = 'v1.0.5 (rev 6)';
+  static const String _fallbackRev = 'v1.0.6 (rev 7)';
 
   bool _isParsing = false;
   final ValueNotifier<ParseProgress> _progressNotifier = ValueNotifier(

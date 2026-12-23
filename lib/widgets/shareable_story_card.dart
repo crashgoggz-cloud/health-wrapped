@@ -370,7 +370,76 @@ class ShareableStoryCard extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        if (report.avgDailyHotdogs > 0) ...[
+          const SizedBox(height: 9),
+          _glassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const HotdogVector(width: 18, height: 10),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              'HOTDOG INDEX',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.accent,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${formatInt(report.avgDailyHotdogs)} / day',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(5, (idx) {
+                        final filled = idx < (report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 2),
+                          child: HotdogVector(width: 16, height: 9.5, filled: filled),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${report.totalYearHotdogs >= 1000000 ? '${(report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(report.totalYearHotdogs)} all year',
+                      style: TextStyle(color: palette.textMuted, fontSize: 10, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 9),
         _glassCard(
           padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
           child: Column(
