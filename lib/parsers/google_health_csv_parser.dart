@@ -300,8 +300,7 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
       base.contains('body_composition') ||
       base.contains('body_fat') ||
       base.contains('bmi') ||
-      lowerPath.contains('/weight') ||
-      lowerPath.contains('/body')) {
+      lowerPath.contains('/weight/')) {
     final rows = parseCsv(text);
     if (rows.isEmpty) return;
 

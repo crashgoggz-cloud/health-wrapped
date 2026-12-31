@@ -285,6 +285,14 @@ void main() {
         expect(report.weight?.startKg, 84.0);
         expect(report.weight?.endKg, 79.5);
         expect(report.weight?.deltaKg, -4.5);
+
+        // Verify unrelated high-volume Google Health sensor CSVs are skipped without decompression
+        expect(classifyHealthFile('Takeout/Google Health/Temp/skin_temperature_2026.csv'), isNull);
+        expect(classifyHealthFile('Takeout/Google Health/Oxygen/estimated_oxygen_variation.csv'), isNull);
+        expect(classifyHealthFile('Takeout/Google Health/Body/body_temperature.csv'), isNull);
+        expect(classifyHealthFile('Takeout/Google Health/Heart/heart_rate_2026-01.csv'), isNull);
+        expect(classifyHealthFile('Takeout/Google Health/HRV/daily_heart_rate_variability.csv'), isNotNull);
+        expect(classifyHealthFile('Takeout/Google Health/Weight/weight_2026.csv'), isNotNull);
       } finally {
         tmpDir.deleteSync(recursive: true);
       }

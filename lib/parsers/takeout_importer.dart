@@ -28,6 +28,42 @@ final RegExp _fbVo2Re = RegExp(r'^(demographic[-_])?vo2[-_]?max[-_].*\.json$');
 final RegExp _fbFloorsRe = RegExp(r'^(activities[-_])?(floors|elevation)[-_].*\.json$');
 final RegExp _fbWaterRe = RegExp(r'^water([-_]logs)?[-_].*\.json$');
 
+/// Safety cap for individual uncompressed CSV/JSON entries to prevent mobile OOM on freak raw dumps.
+const int _maxTextEntryBytes = 48 * 1024 * 1024;
+
+/// Cooperative cancellation handle that also kills any active worker Isolates immediately.
+class ImportCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void onCancel(void Function() cb) {
+    if (_cancelled) {
+      cb();
+    } else {
+      _listeners.add(cb);
+    }
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final cb in List<void Function()>.of(_listeners)) {
+      try {
+        cb();
+      } catch (_) {}
+    }
+    _listeners.clear();
+  }
+}
+
+class ImportCancelledException implements Exception {
+  const ImportCancelledException();
+  @override
+  String toString() => 'Import cancelled.';
+}
+
 enum HealthFileKind {
   hcSqlite(1),
   gfitDailySummaryCsv(1),
@@ -53,8 +89,39 @@ enum HealthFileKind {
   final int priority;
 }
 
+bool _isHighVolumeIgnoredCsv(String base) {
+  if (base.contains('heart_rate') &&
+      !base.contains('resting') &&
+      !base.contains('variability')) {
+    return true;
+  }
+  return base.contains('temperature') ||
+      base.contains('variation') ||
+      base.contains('breathing') ||
+      base.contains('respiratory') ||
+      base.contains('location') ||
+      base.contains('gps') ||
+      base.contains('speed') ||
+      base.contains('cadence') ||
+      base.contains('altitude') ||
+      base.contains('ecg') ||
+      base.contains('eda') ||
+      base.contains('ppg') ||
+      base.contains('acceleromet') ||
+      base.contains('gyro') ||
+      base.contains('snore') ||
+      base.contains('stress') ||
+      base.contains('readiness') ||
+      base.contains('glucose') ||
+      base.contains('blood_pressure') ||
+      base.contains('menstrual') ||
+      base.contains('sleep_stages') ||
+      base.contains('sleep_level');
+}
+
 /// Classifies a file path to decide whether & how to parse it.
-/// Returns null for unrelated Takeout files (e.g. Google Photos) so they are skipped without decompression.
+/// Returns null for unrelated Takeout files (Photos, raw sensor dumps, etc.) so they
+/// are skipped straight from the ZIP Central Directory without ever being decompressed.
 HealthFileKind? classifyHealthFile(String path) {
   final lower = path.contains('\\') ? path.replaceAll('\\', '/').toLowerCase() : path.toLowerCase();
   if (lower.contains('__macosx/')) return null;
@@ -72,6 +139,7 @@ HealthFileKind? classifyHealthFile(String path) {
           ? HealthFileKind.gfitPerDayCsv
           : HealthFileKind.gfitDailySummaryCsv;
     }
+    if (_isHighVolumeIgnoredCsv(base)) return null;
     if (base.contains('active_zone_minutes')) return HealthFileKind.fitbitAzmCsv;
     if (base.contains('step') ||
         base.contains('distance') ||
@@ -95,14 +163,7 @@ HealthFileKind? classifyHealthFile(String path) {
         base.contains('heart_rate_variability') ||
         base.contains('floor') ||
         base.contains('hydration') ||
-        base.contains('water') ||
-        lower.contains('_googledata/') ||
-        lower.contains('google health/')) {
-      if (base.contains('heart_rate') &&
-          !base.contains('resting') &&
-          !base.contains('variability')) {
-        return null;
-      }
+        base.contains('water')) {
       return HealthFileKind.googleHealthCsv;
     }
     return null;
@@ -160,6 +221,7 @@ class _WorkerRequest {
     required this.zipItems,
     required this.looseItems,
     required this.tempDirPath,
+    required this.reportBatchSize,
   });
 
   final SendPort sendPort;
@@ -167,10 +229,12 @@ class _WorkerRequest {
   final List<_ZipWorkItem> zipItems;
   final List<_LooseWorkItem> looseItems;
   final String tempDirPath;
+  final int reportBatchSize;
 }
 
 class _WorkerResult {
-  const _WorkerResult(this.dataset, this.extractedDbPaths);
+  const _WorkerResult(this.workerId, this.dataset, this.extractedDbPaths);
+  final int workerId;
   final HealthDataset dataset;
   final List<String> extractedDbPaths;
 }
@@ -253,12 +317,14 @@ void _workerEntry(_WorkerRequest req) {
   final lfhScratch = Uint8List(30);
   var dbCounter = 0;
   var sinceLastReport = 0;
+  final sw = Stopwatch()..start();
 
   void reportOne() {
     sinceLastReport++;
-    if (sinceLastReport >= 6) {
+    if (sinceLastReport >= req.reportBatchSize || sw.elapsedMilliseconds >= 120) {
       req.sendPort.send(sinceLastReport);
       sinceLastReport = 0;
+      sw.reset();
     }
   }
 
@@ -267,6 +333,12 @@ void _workerEntry(_WorkerRequest req) {
       final entry = item.entry;
       final baseName = _baseName(entry.entryPath);
       try {
+        if (item.kind != HealthFileKind.hcSqlite &&
+            entry.uncompressedSize > _maxTextEntryBytes) {
+          // Skip freak multi-hundred-MB single text files so mobile RAM stays safe
+          reportOne();
+          continue;
+        }
         final raf = openFiles.putIfAbsent(
           entry.zipPath,
           () => File(entry.zipPath).openSync(mode: FileMode.read),
@@ -288,7 +360,12 @@ void _workerEntry(_WorkerRequest req) {
 
     for (final item in req.looseItems) {
       try {
-        final text = File(item.path).readAsStringSync();
+        final file = File(item.path);
+        if (item.kind != HealthFileKind.hcSqlite && file.lengthSync() > _maxTextEntryBytes) {
+          reportOne();
+          continue;
+        }
+        final text = file.readAsStringSync();
         _dispatchText(item.kind, text, item.path, _baseName(item.path), dataset);
       } catch (_) {
         // Skip unreadable file
@@ -306,7 +383,7 @@ void _workerEntry(_WorkerRequest req) {
   if (sinceLastReport > 0) {
     req.sendPort.send(sinceLastReport);
   }
-  req.sendPort.send(_WorkerResult(dataset, extractedDbs));
+  req.sendPort.send(_WorkerResult(req.workerId, dataset, extractedDbs));
 }
 
 class _WorkPlan {
@@ -339,14 +416,21 @@ _WorkPlan _planWorkSync(List<String> filePaths) {
   for (final path in filePaths) {
     final lower = path.toLowerCase();
     if (lower.endsWith('.zip')) {
-      final entries = listZipEntriesSync(path);
-      for (final entry in entries) {
-        if (sampleEntries.length < 6) {
-          sampleEntries.add(entry.entryPath);
+      try {
+        final entries = listZipEntriesSync(path);
+        for (final entry in entries) {
+          if (sampleEntries.length < 6) {
+            sampleEntries.add(entry.entryPath);
+          }
+          final kind = classifyHealthFile(entry.entryPath);
+          if (kind != null) {
+            zipItems.add(_ZipWorkItem(entry, kind));
+          }
         }
-        final kind = classifyHealthFile(entry.entryPath);
-        if (kind != null) {
-          zipItems.add(_ZipWorkItem(entry, kind));
+      } catch (_) {
+        // Skip corrupted/non-ZIP part instead of crashing entire multi-part import
+        if (sampleEntries.length < 6) {
+          sampleEntries.add('${_baseName(path)} (unreadable ZIP)');
         }
       }
     } else {
@@ -401,6 +485,10 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
       final entry = item.entry;
       final baseName = _baseName(entry.entryPath);
       try {
+        if (item.kind != HealthFileKind.hcSqlite &&
+            entry.uncompressedSize > _maxTextEntryBytes) {
+          continue;
+        }
         final raf = openFiles.putIfAbsent(
           entry.zipPath,
           () => File(entry.zipPath).openSync(mode: FileMode.read),
@@ -434,15 +522,20 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
   return IsolateParseResult(dataset, extractedDbs, plan.directDbPaths, plan.sampleEntries);
 }
 
-/// Multi-core parallel Isolate parser with LPT byte-load balancing and live file-count progress.
+/// Multi-core parallel Isolate parser with LPT byte-load balancing, crash/OOM exit
+/// guards (so it can never hang), cooperative cancellation, and live progress.
 Future<IsolateParseResult> parseFilesParallel(
   List<String> filePaths,
   String tempDirPath, {
   void Function(int done, int total)? onFileProgress,
+  ImportCancelToken? cancelToken,
 }) async {
-  final plan = await _planWorkInIsolate(filePaths);
-  final totalFiles = plan.zipItems.length + plan.looseItems.length;
+  if (cancelToken?.isCancelled ?? false) throw const ImportCancelledException();
 
+  final plan = await _planWorkInIsolate(filePaths);
+  if (cancelToken?.isCancelled ?? false) throw const ImportCancelledException();
+
+  final totalFiles = plan.zipItems.length + plan.looseItems.length;
   if (totalFiles == 0) {
     return IsolateParseResult(HealthDataset(), const [], plan.directDbPaths, plan.sampleEntries);
   }
@@ -454,9 +547,13 @@ Future<IsolateParseResult> parseFilesParallel(
     totalBytes += item.entry.uncompressedSize;
   }
 
-  // Spawn up to 4 parallel workers when file count OR byte volume benefits from concurrency
+  // Cap concurrency to 2 workers on large multi-part archives (> 40 MB uncompressed)
+  // to avoid simultaneous multi-isolate RAM spikes on Android; up to 4 on smaller archives.
+  final maxWorkers = (Platform.isAndroid && totalBytes > 40 * 1024 * 1024) ? 2 : 4;
   final useParallel = totalFiles >= 12 || (totalFiles >= 4 && totalBytes >= 1024 * 1024);
-  final workerCount = useParallel ? min(4, min(totalFiles, max(1, Platform.numberOfProcessors))) : 1;
+  final workerCount = useParallel
+      ? min(maxWorkers, min(totalFiles, max(1, Platform.numberOfProcessors)))
+      : 1;
 
   final zipShards = List.generate(workerCount, (_) => <_ZipWorkItem>[]);
   final looseShards = List.generate(workerCount, (_) => <_LooseWorkItem>[]);
@@ -471,16 +568,78 @@ Future<IsolateParseResult> parseFilesParallel(
     zipShards[bestW].add(item);
     workerLoads[bestW] += max(4096, item.entry.uncompressedSize);
   }
+  // Reverse odd shards so two workers don't simultaneously decompress the largest files at t=0
+  for (var w = 1; w < workerCount; w += 2) {
+    zipShards[w] = zipShards[w].reversed.toList();
+  }
   for (var i = 0; i < plan.looseItems.length; i++) {
     looseShards[i % workerCount].add(plan.looseItems[i]);
   }
 
+  final reportBatchSize = totalFiles <= 80 ? 1 : 4;
   final receivePort = ReceivePort();
+  final exitPort = ReceivePort();
+  final errorPort = ReceivePort();
+  final spawnedIsolates = <Isolate>[];
+  final finishedWorkerIds = <int>{};
   var activeWorkers = 0;
+  var exitedWorkers = 0;
+
+  final merged = HealthDataset();
+  final extractedDbs = <String>[];
+  var filesDone = 0;
+  final completer = Completer<void>();
+
+  void cleanupPorts() {
+    receivePort.close();
+    exitPort.close();
+    errorPort.close();
+  }
+
+  void checkAllDone() {
+    if (finishedWorkerIds.length >= activeWorkers || exitedWorkers >= activeWorkers) {
+      cleanupPorts();
+      if (!completer.isCompleted) completer.complete();
+    }
+  }
+
+  cancelToken?.onCancel(() {
+    for (final iso in spawnedIsolates) {
+      try {
+        iso.kill(priority: Isolate.immediate);
+      } catch (_) {}
+    }
+    cleanupPorts();
+    if (!completer.isCompleted) {
+      completer.completeError(const ImportCancelledException());
+    }
+  });
+
+  receivePort.listen((message) {
+    if (message is int) {
+      filesDone = min(totalFiles, filesDone + message);
+      onFileProgress?.call(filesDone, totalFiles);
+    } else if (message is _WorkerResult) {
+      merged.mergeFrom(message.dataset);
+      extractedDbs.addAll(message.extractedDbPaths);
+      finishedWorkerIds.add(message.workerId);
+      checkAllDone();
+    }
+  });
+
+  // Never hang if a worker Isolate crashes or is killed by Android OOM
+  exitPort.listen((_) {
+    exitedWorkers++;
+    checkAllDone();
+  });
+  errorPort.listen((_) {
+    // Error triggers exitPort right after; keeping listener prevents unhandled isolate exception
+  });
+
   for (var w = 0; w < workerCount; w++) {
     if (zipShards[w].isEmpty && looseShards[w].isEmpty) continue;
     activeWorkers++;
-    await Isolate.spawn(
+    final iso = await Isolate.spawn(
       _workerEntry,
       _WorkerRequest(
         sendPort: receivePort.sendPort,
@@ -488,32 +647,18 @@ Future<IsolateParseResult> parseFilesParallel(
         zipItems: zipShards[w],
         looseItems: looseShards[w],
         tempDirPath: tempDirPath,
+        reportBatchSize: reportBatchSize,
       ),
+      onExit: exitPort.sendPort,
+      onError: errorPort.sendPort,
     );
+    spawnedIsolates.add(iso);
   }
 
-  final merged = HealthDataset();
-  final extractedDbs = <String>[];
-  var completedWorkers = 0;
-  var filesDone = 0;
-
-  final completer = Completer<void>();
-  late final StreamSubscription<dynamic> sub;
-  sub = receivePort.listen((message) {
-    if (message is int) {
-      filesDone = min(totalFiles, filesDone + message);
-      onFileProgress?.call(filesDone, totalFiles);
-    } else if (message is _WorkerResult) {
-      merged.mergeFrom(message.dataset);
-      extractedDbs.addAll(message.extractedDbPaths);
-      completedWorkers++;
-      if (completedWorkers >= activeWorkers) {
-        sub.cancel();
-        receivePort.close();
-        if (!completer.isCompleted) completer.complete();
-      }
-    }
-  });
+  if (activeWorkers == 0) {
+    cleanupPorts();
+    return IsolateParseResult(merged, extractedDbs, plan.directDbPaths, plan.sampleEntries);
+  }
 
   await completer.future;
   onFileProgress?.call(totalFiles, totalFiles);
@@ -586,10 +731,12 @@ void finalizeDataset(HealthDataset dataset) {
 Future<HealthDataset> importTakeoutFiles(
   List<String> filePaths, {
   void Function(ParseProgress)? onProgress,
+  ImportCancelToken? cancelToken,
 }) async {
-  onProgress?.call(const ParseProgress(
-    stage: 'Opening archive on-device…',
-    detail: 'Scanning ZIP directory',
+  final partCount = filePaths.length;
+  onProgress?.call(ParseProgress(
+    stage: partCount > 1 ? 'Scanning $partCount Takeout parts…' : 'Opening archive on-device…',
+    detail: 'Reading ZIP Central Directory',
     progress: 0.06,
   ));
 
@@ -599,17 +746,20 @@ Future<HealthDataset> importTakeoutFiles(
   final result = await parseFilesParallel(
     filePaths,
     tempDirPath,
+    cancelToken: cancelToken,
     onFileProgress: (done, total) {
       final frac = total > 0 ? 0.08 + (done / total) * 0.78 : 0.5;
       onProgress?.call(ParseProgress(
         stage: 'Parsing $done / $total files',
-        detail: '${(done * 100 / max(1, total)).round()}% complete · 100% on-device',
+        detail: '${(done * 100 / max(1, total)).round()}% complete · '
+            '${partCount > 1 ? '$partCount parts · ' : ''}100% on-device',
         progress: frac,
         filesDone: done,
         filesTotal: total,
       ));
     },
   );
+  if (cancelToken?.isCancelled ?? false) throw const ImportCancelledException();
   final dataset = result.dataset;
 
   try {
@@ -621,6 +771,7 @@ Future<HealthDataset> importTakeoutFiles(
         progress: 0.88,
       ));
       for (final dbPath in allDbs) {
+        if (cancelToken?.isCancelled ?? false) throw const ImportCancelledException();
         await parseHealthConnectSqliteFile(dbPath, dataset);
       }
     }

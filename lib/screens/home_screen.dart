@@ -35,9 +35,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
-  static const String _fallbackRev = 'v1.0.8 (rev 9)';
+  static const String _fallbackRev = 'v1.0.9 (rev 10)';
 
   bool _isParsing = false;
+  ImportCancelToken? _cancelToken;
   final ValueNotifier<ParseProgress> _progressNotifier = ValueNotifier(
     const ParseProgress(stage: '', progress: 0),
   );
@@ -66,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _cancelToken?.cancel();
     _jokeTimer?.cancel();
     _progressNotifier.dispose();
     _jokeIndexNotifier.dispose();
@@ -86,43 +88,82 @@ class _HomeScreenState extends State<HomeScreen> {
     _jokeTimer = null;
   }
 
+  void _cancelImport() {
+    _cancelToken?.cancel();
+    _stopPizzaJokes();
+    if (mounted) {
+      setState(() => _isParsing = false);
+    }
+  }
+
   Future<void> _pickAndImportFiles() async {
     setState(() => _error = null);
+    var pickedFromStorage = false;
 
     try {
-      // FilePicker.pickFiles (plural) natively enables Android multi-select in file_picker 13+
+      // FilePicker.pickFiles (plural) natively enables Android multi-select in file_picker 13+.
+      // Wire onFileLoading so multi-GB multi-part ZIP copies immediately show live progress!
       final pickedFiles = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['zip', 'csv', 'json', 'tcx', 'db'],
+        onFileLoading: (status) {
+          if (!mounted) return;
+          if (status == FilePickerStatus.picking) {
+            _startPizzaJokes();
+            _progressNotifier.value = const ParseProgress(
+              stage: 'Preparing selected file(s)…',
+              detail: 'Copying Takeout ZIP(s) on-device · large multi-part archives can take 15–30s',
+              progress: 0.0,
+            );
+            if (!_isParsing) setState(() => _isParsing = true);
+          }
+        },
       );
-      if (pickedFiles.isEmpty) return;
+      if (pickedFiles.isEmpty) {
+        _stopPizzaJokes();
+        if (mounted && _isParsing) setState(() => _isParsing = false);
+        return;
+      }
+      pickedFromStorage = true;
 
       final paths = pickedFiles
           .map((f) => f.path)
           .whereType<String>()
           .toList();
       if (paths.isEmpty) {
-        setState(() => _error = 'Could not read the selected file path.');
+        _stopPizzaJokes();
+        setState(() {
+          _isParsing = false;
+          _error = 'Could not read the selected file path.';
+        });
         return;
       }
 
-      _startPizzaJokes();
+      final token = ImportCancelToken();
+      _cancelToken = token;
+      if (!_isParsing) _startPizzaJokes();
       _progressNotifier.value = ParseProgress(
         stage: paths.length > 1
-            ? 'Opening ${paths.length} Takeout parts…'
+            ? 'Scanning ${paths.length} Takeout parts…'
             : 'Opening Takeout archive…',
         detail: 'All processing runs locally on your phone',
         progress: 0.05,
       );
-      setState(() => _isParsing = true);
+      if (!_isParsing) setState(() => _isParsing = true);
 
       final dataset = await importTakeoutFiles(
         paths,
+        cancelToken: token,
         onProgress: (p) {
           if (mounted) _progressNotifier.value = p;
         },
       );
 
+      // Free multi-GB cached picker copies immediately now that dataset is in RAM
+      pickedFromStorage = false;
+      FilePicker.clearTemporaryFiles().catchError((_) {});
+
+      _cancelToken = null;
       _stopPizzaJokes();
       if (!mounted) return;
       setState(() => _isParsing = false);
@@ -132,13 +173,23 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => WrappedStoryScreen(dataset: dataset),
         ),
       );
+    } on ImportCancelledException {
+      _cancelToken = null;
+      _stopPizzaJokes();
+      if (mounted) setState(() => _isParsing = false);
     } catch (e) {
+      _cancelToken = null;
       _stopPizzaJokes();
       if (!mounted) return;
       setState(() {
         _isParsing = false;
         _error = e.toString().replaceFirst('Exception: ', '');
       });
+    } finally {
+      // Free multi-GB cached picker copies after import so phone storage stays clean
+      if (pickedFromStorage) {
+        FilePicker.clearTemporaryFiles().catchError((_) {});
+      }
     }
   }
 
@@ -533,6 +584,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextButton.icon(
+                      onPressed: _cancelImport,
+                      style: TextButton.styleFrom(foregroundColor: Colors.white54),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('Cancel', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
