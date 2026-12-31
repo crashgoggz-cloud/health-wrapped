@@ -31,7 +31,7 @@ Turn your **Google Health, Google Fit, Fitbit, or Android Health Connect** expor
 ## Download & Install (Android)
 
 1. Open the [**Latest Release**](https://github.com/crashgoggz-cloud/health-wrapped/releases/latest) on your Android phone.
-2. Download **`app-release.apk`** and tap to install *(allow installs from your browser/Files app if prompted)*.
+2. Download **`healthWrapped_V*.apk`** and tap to install *(allow installs from your browser/Files app if prompted)*.
 3. Open **Health Wrapped**, tap **Preview with Demo Data** to try it right away, or tap **Choose Takeout File** to crunch your own export.
 
 ---
@@ -98,7 +98,7 @@ Tap **Share to Instagram** on any slide to open the **1080×1920 (9:16)** card s
 <summary><strong>Developer Guide: Building Locally & Publishing to Google Play</strong></summary>
 
 ### Automated GitHub Actions CI/CD
-Every push to `main` runs `flutter analyze`, `flutter test` (including a 365-day / 525,600-row compressed ZIP benchmark), builds both `app-release.apk` and `app-release.aab`, and verifies with `aapt2` that the release APK has zero `INTERNET` permission. Pushing a version tag (e.g. `git tag v1.0.5 && git push origin v1.0.5`) automatically publishes a GitHub Release with both binaries attached.
+Every push to `main` runs `flutter analyze`, `flutter test` (including a 365-day / 525,600-row compressed ZIP benchmark), builds both `healthWrapped_V<version>.apk` and `healthWrapped_V<version>.aab`, and verifies with `aapt2` that the release APK has zero `INTERNET` permission. Pushing a version tag (e.g. `git tag v1.0.10 && git push origin v1.0.10`) automatically publishes a GitHub Release with both binaries attached.
 
 ### Local Build (Flutter 3.44+ / JDK 17+)
 ```bash

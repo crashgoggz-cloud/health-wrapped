@@ -20,6 +20,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Resolve release version & artifact naming
+        run: |
+          APP_VERSION=$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '\r')
+          if [ -z "$APP_VERSION" ]; then
+            echo "ERROR: Could not extract version from pubspec.yaml"
+            exit 1
+          fi
+          OUTPUT_BASE="healthWrapped_V${APP_VERSION}"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "OUTPUT_BASE=${OUTPUT_BASE}" >> "$GITHUB_ENV"
+          echo "Resolved release naming: ${OUTPUT_BASE}.apk / ${OUTPUT_BASE}.aab"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -95,23 +107,31 @@ jobs:
           fi
           echo "Verified: Release APK has ZERO INTERNET permission."
 
+      - name: Rename release APK & AAB to healthWrapped_Vxx.x.x
+        run: |
+          mkdir -p build/release-artifacts
+          cp build/app/outputs/flutter-apk/app-release.apk "build/release-artifacts/${OUTPUT_BASE}.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "build/release-artifacts/${OUTPUT_BASE}.aab"
+          ls -lh build/release-artifacts/
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: health-wrapped-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ${{ env.OUTPUT_BASE }}
+          path: build/release-artifacts/${{ env.OUTPUT_BASE }}.apk
 
       - name: Upload Play Store AAB artifact
         uses: actions/upload-artifact@v6
         with:
-          name: health-wrapped-aab
-          path: build/app/outputs/bundle/release/app-release.aab
+          name: ${{ env.OUTPUT_BASE }}_aab
+          path: build/release-artifacts/${{ env.OUTPUT_BASE }}.aab
 
       - name: Create GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ env.OUTPUT_BASE }}
           files: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/bundle/release/app-release.aab
+            build/release-artifacts/${{ env.OUTPUT_BASE }}.apk
+            build/release-artifacts/${{ env.OUTPUT_BASE }}.aab
           generate_release_notes: true
