@@ -35,7 +35,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
-  static const String _fallbackRev = 'v1.0.7 (rev 8)';
+  static const String _fallbackRev = 'v1.0.8 (rev 9)';
 
   bool _isParsing = false;
   final ValueNotifier<ParseProgress> _progressNotifier = ValueNotifier(
@@ -93,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final pickedFiles = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['zip', 'csv', 'json', 'tcx', 'db'],
+        allowMultiple: true,
       );
       if (pickedFiles.isEmpty) return;
 
@@ -106,8 +107,10 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       _startPizzaJokes();
-      _progressNotifier.value = const ParseProgress(
-        stage: 'Opening Takeout archive…',
+      _progressNotifier.value = ParseProgress(
+        stage: paths.length > 1
+            ? 'Opening ${paths.length} Takeout parts…'
+            : 'Opening Takeout archive…',
         detail: 'All processing runs locally on your phone',
         progress: 0.05,
       );
@@ -296,7 +299,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   ),
                                   Text(
-                                    'Select .zip, .csv, .json, .tcx, or .db files',
+                                    'Select 1 or more .zip parts, .csv, .json, .tcx, or .db',
                                     style: TextStyle(color: Colors.white60, fontSize: 12.5),
                                   ),
                                 ],
@@ -422,7 +425,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             num: '3',
                             title: 'Open right here — 100% offline',
                             body:
-                                'Pick the downloaded .zip above. Your data never leaves your phone until you tap Share to Instagram.',
+                                'Pick your .zip above (long-press to select multiple Takeout parts at once). Your data never leaves your phone until you tap Share.',
                           ),
                         ],
                       ),

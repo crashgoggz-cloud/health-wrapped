@@ -550,7 +550,7 @@ void finalizeDataset(HealthDataset dataset) {
     ..clear()
     ..addAll(keptWorkouts);
 
-  // Deduplicate sleep sessions (keep longest main sleep per date)
+  // Deduplicate sleep sessions (keep longest main sleep per date) & merge cross-part sleep scores
   final sleepByDate = <String, SleepRecord>{};
   for (final s in dataset.sleepSessions) {
     final existing = sleepByDate[s.date];
@@ -559,6 +559,9 @@ void finalizeDataset(HealthDataset dataset) {
     } else {
       existing.efficiency ??= s.efficiency;
     }
+  }
+  for (final s in sleepByDate.values) {
+    s.efficiency ??= dataset.sleepScores[s.date];
   }
   dataset.sleepSessions
     ..clear()

@@ -238,22 +238,13 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
     if (base.contains('sleep_score')) {
       final dateCols = resolver.resolveKeys(const ['timestamp', 'date']);
       final scoreCols = resolver.resolveKeys(const ['overall_score', 'score']);
-      // Build O(1) lookup index instead of O(N^2) linear scans over sleepSessions
-      final sleepByDate = <String, SleepRecord>{};
-      for (final s in dataset.sleepSessions) {
-        if (s.efficiency == null) {
-          sleepByDate.putIfAbsent(s.date, () => s);
-        }
-      }
       for (final r in rows) {
         final dk = toDateKey(CsvColumnResolver.pick(r, dateCols));
         final score = toIntSafe(CsvColumnResolver.pick(r, scoreCols));
         if (dk == null || score <= 0) continue;
-        final session = sleepByDate[dk];
-        if (session != null && session.efficiency == null) {
-          session.efficiency = score;
-          added++;
-        }
+        final cur = dataset.sleepScores[dk] ?? 0;
+        if (score > cur) dataset.sleepScores[dk] = score;
+        added++;
       }
     } else {
       final startCols = resolver.resolveKeys(const ['start_time', 'start time', 'bedtime']);

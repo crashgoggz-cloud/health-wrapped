@@ -82,7 +82,8 @@ Tap **Share to Instagram** on any slide to open the **1080×1920 (9:16)** card s
    - Export as a `.zip` and download it to your phone.
 2. **Android Health Connect Backup**
    - Open **Android Settings → Health Connect → Manage data → Backup & restore → Export data** (`.zip`).
-3. **Select the `.zip` in Health Wrapped**
+3. **Select the `.zip` file(s) in Health Wrapped**
+   - Multi-part Takeout export (`takeout-...-001.zip`, `002.zip`, etc.)? Long-press in Android's file picker to select **all `.zip` parts together** — Health Wrapped merges them seamlessly in parallel.
    - Even if your archive contains unrelated Takeout folders (such as Google Photos), Health Wrapped reads only the ZIP Central Directory and skips non-health entries before decompressing.
 
 ### Supported Formats

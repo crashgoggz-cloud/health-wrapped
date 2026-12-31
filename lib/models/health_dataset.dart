@@ -119,6 +119,7 @@ class HealthDataset {
   final Map<String, DailyMetric> daily = {};
   final List<WorkoutRecord> workouts = [];
   final List<SleepRecord> sleepSessions = [];
+  final Map<String, int> sleepScores = {};
 
   DailyMetric ensureDay(String dateKey) {
     return daily.putIfAbsent(dateKey, () => DailyMetric(date: dateKey));
@@ -174,6 +175,12 @@ class HealthDataset {
 
     if (other.workouts.isNotEmpty) workouts.addAll(other.workouts);
     if (other.sleepSessions.isNotEmpty) sleepSessions.addAll(other.sleepSessions);
+    if (other.sleepScores.isNotEmpty) {
+      other.sleepScores.forEach((date, score) {
+        final cur = sleepScores[date] ?? 0;
+        if (score > cur) sleepScores[date] = score;
+      });
+    }
   }
 }
 

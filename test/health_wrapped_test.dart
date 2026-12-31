@@ -254,6 +254,42 @@ void main() {
       }
     });
 
+    test('merges multi-part Takeout zips (001.zip + 002.zip) across parallel workers', () async {
+      final tmpDir = Directory.systemTemp.createTempSync('hw_multipart_test_');
+      try {
+        final zip1 = '${tmpDir.path}/takeout-2026-001.zip';
+        final zip2 = '${tmpDir.path}/takeout-2026-002.zip';
+
+        final a1 = Archive();
+        const part1Steps = 'timestamp,steps\n2026-01-10T09:00:00Z,8400\n';
+        const part1Sleep = '[{"dateOfSleep":"2026-01-10","minutesAsleep":440}]';
+        a1.addFile(ArchiveFile('Takeout/Google Health/Steps/steps_2026-01-10.csv', part1Steps.length, utf8.encode(part1Steps)));
+        a1.addFile(ArchiveFile('Takeout/Fitbit/Sleep/sleep-2026-01.json', part1Sleep.length, utf8.encode(part1Sleep)));
+        File(zip1).writeAsBytesSync(ZipEncoder().encode(a1)!);
+
+        final a2 = Archive();
+        const part2Steps = 'timestamp,steps\n2026-06-15T11:00:00Z,12600\n';
+        const part2Score = 'timestamp,overall_score\n2026-01-10,89\n';
+        const part2Weight = 'timestamp,weight_kg\n2026-01-10,84.0\n2026-06-15,79.5\n';
+        a2.addFile(ArchiveFile('Takeout/Google Health/Steps/steps_2026-06-15.csv', part2Steps.length, utf8.encode(part2Steps)));
+        a2.addFile(ArchiveFile('Takeout/Fitbit/Sleep/sleep_score.csv', part2Score.length, utf8.encode(part2Score)));
+        a2.addFile(ArchiveFile('Takeout/Google Health/Weight/weight_2026.csv', part2Weight.length, utf8.encode(part2Weight)));
+        File(zip2).writeAsBytesSync(ZipEncoder().encode(a2)!);
+
+        final res = await parseFilesParallel([zip1, zip2], tmpDir.path);
+        finalizeDataset(res.dataset);
+        final report = buildWrappedReport(res.dataset, selectedYear: '2026');
+
+        expect(report.totalSteps, 21000);
+        expect(report.sleep.avgEfficiency, 89);
+        expect(report.weight?.startKg, 84.0);
+        expect(report.weight?.endKg, 79.5);
+        expect(report.weight?.deltaKg, -4.5);
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
+
     test('parallel multi-core parser crunches 365-day (525,600-row) ZIP rapidly with live progress', () async {
       final tmpDir = Directory.systemTemp.createTempSync('hw_bench_test_');
       try {
