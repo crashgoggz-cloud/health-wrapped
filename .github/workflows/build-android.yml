@@ -96,16 +96,19 @@ jobs:
       - name: Build Google Play Store App Bundle (AAB)
         run: flutter build appbundle --release
 
-      - name: Verify release APK has ZERO INTERNET permission
+      - name: Verify release APK signature & ZERO INTERNET permission
         run: |
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
-          PERMS=$("$AAPT2" dump permissions build/app/outputs/flutter-apk/app-release.apk)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          PERMS=$("$AAPT2" dump permissions "$APK")
           echo "$PERMS"
           if echo "$PERMS" | grep -q "android.permission.INTERNET"; then
             echo "ERROR: Release APK unexpectedly contains INTERNET permission!"
             exit 1
           fi
-          echo "Verified: Release APK has ZERO INTERNET permission."
+          echo "Verified: Release APK has valid signature and ZERO INTERNET permission."
 
       - name: Rename release APK & AAB to healthWrapped_Vxx.x.x
         run: |
