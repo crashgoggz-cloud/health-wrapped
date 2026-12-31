@@ -1,13 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../services/wrapped_analytics.dart';
 import '../theme/wrapped_palettes.dart';
 import 'giant_pizza_widget.dart';
 import 'hotdog_row_widget.dart';
+import 'weight_trend_widget.dart';
 
 /// Fixed 9:16 (360 x 640 logical px) Instagram Story Card widget.
 /// When captured with `RenderRepaintBoundary.toImage(pixelRatio: 3.0)`,
-/// it outputs a razor-sharp 1080 x 1920 PNG tailored for Instagram Stories.
+/// it outputs a razor-sharp 1080 x 1920 PNG (or 1080 x 1920 MP4 frames when
+/// driving [animProgress] from `0.0` to `1.0`).
 class ShareableStoryCard extends StatelessWidget {
   const ShareableStoryCard({
     super.key,
@@ -15,12 +19,40 @@ class ShareableStoryCard extends StatelessWidget {
     required this.slideId,
     required this.palette,
     required this.useMiles,
+    this.animProgress = 1.0,
+    this.options = const WrappedMetricsOptions(),
   });
 
   final WrappedReport report;
   final String slideId;
   final WrappedPalette palette;
   final bool useMiles;
+
+  /// Deterministic timeline progress in `0.0..1.0`. Defaults to `1.0` (final resting frame).
+  final double animProgress;
+  final WrappedMetricsOptions options;
+
+  bool get _isAnimated => animProgress < 0.999;
+
+  /// Evaluates a sub-interval `[start, end]` of [animProgress] with [curve].
+  double _interval(double start, double end, [Curve curve = Curves.easeOutCubic]) {
+    if (!_isAnimated) return 1.0;
+    final t = ((animProgress - start) / (end - start)).clamp(0.0, 1.0);
+    return curve.transform(t);
+  }
+
+  /// Wraps a bento block in a crisp staggered slide-up + fade-in entrance.
+  Widget _stagger(double start, double end, Widget child, {double offsetY = 18}) {
+    if (!_isAnimated) return child;
+    final t = _interval(start, end, Curves.easeOutCubic);
+    return Opacity(
+      opacity: t.clamp(0.0, 1.0),
+      child: Transform.translate(
+        offset: Offset(0, (1.0 - t) * offsetY),
+        child: child,
+      ),
+    );
+  }
 
   String _fmtDist(double km, double miles) =>
       useMiles ? '${formatInt(miles)} mi' : '${formatInt(km)} km';
@@ -50,20 +82,20 @@ class ShareableStoryCard extends StatelessWidget {
                   ),
                 ),
               ),
-              // Ambient glow orbs
+              // Ambient glow orbs (gently drift when animating)
               Positioned(
-                top: -90,
-                left: -80,
+                top: -90 + (_isAnimated ? math.sin(animProgress * math.pi * 2) * 14 : 0),
+                left: -80 + (_isAnimated ? math.cos(animProgress * math.pi * 2) * 10 : 0),
                 child: _GlowOrb(size: 260, color: palette.orb1),
               ),
               Positioned(
-                top: 210,
-                right: -110,
+                top: 210 + (_isAnimated ? math.cos(animProgress * math.pi * 2) * 16 : 0),
+                right: -110 + (_isAnimated ? math.sin(animProgress * math.pi * 2) * 12 : 0),
                 child: _GlowOrb(size: 290, color: palette.orb2),
               ),
               Positioned(
-                bottom: -100,
-                left: -60,
+                bottom: -100 + (_isAnimated ? math.sin(animProgress * math.pi * 2 + 1.2) * 14 : 0),
+                left: -60 + (_isAnimated ? math.cos(animProgress * math.pi * 2 + 1.2) * 10 : 0),
                 child: _GlowOrb(size: 260, color: palette.orb3),
               ),
               // Decorative subtle rings
@@ -106,6 +138,14 @@ class ShareableStoryCard extends StatelessWidget {
                   ],
                 ),
               ),
+              // Subtle diagonal glossy shimmer sweep during the finale of animated cards
+              if (_isAnimated && animProgress > 0.72 && animProgress < 0.99)
+                IgnorePointer(
+                  child: _CardShimmerSweep(
+                    progress: ((animProgress - 0.72) / 0.27).clamp(0.0, 1.0),
+                    tint: palette.accent,
+                  ),
+                ),
             ],
           ),
         ),
@@ -202,21 +242,25 @@ class ShareableStoryCard extends StatelessWidget {
   Widget _buildBody() {
     switch (slideId) {
       case 'steps':
-        return _buildStepsBody();
+        return _stagger(0.0, 0.28, _buildStepsBody());
       case 'hotdogs':
         return _buildHotdogsBody();
       case 'pizza-orbit':
-        return _buildPizzaOrbitBody();
+        return _stagger(0.0, 0.28, _buildPizzaOrbitBody());
       case 'peak-day':
-        return _buildPeakDayBody();
+        return _stagger(0.0, 0.28, _buildPeakDayBody());
       case 'top-exercises':
-        return _buildTopExercisesBody();
+        return _stagger(0.0, 0.28, _buildTopExercisesBody());
       case 'rhythm':
-        return _buildRhythmBody();
+        return _stagger(0.0, 0.28, _buildRhythmBody());
       case 'vitals':
-        return _buildVitalsBody();
+        return _stagger(0.0, 0.28, _buildVitalsBody());
+      case 'weight':
+        return _buildWeightBody();
+      case 'extras':
+        return _stagger(0.0, 0.28, _buildExtrasBody());
       case 'archetype':
-        return _buildArchetypeBody();
+        return _stagger(0.0, 0.28, _buildArchetypeBody());
       case 'summary':
       case 'intro':
       default:
@@ -242,331 +286,376 @@ class ShareableStoryCard extends StatelessWidget {
         ? top5.map((e) => e.totalMin).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity)
         : 1.0;
 
+    final stepsShown = (report.totalSteps * _interval(0.06, 0.56)).round();
+    final peakShown = report.peakStepDay != null
+        ? (report.peakStepDay!.steps * _interval(0.20, 0.56)).round()
+        : 0;
+    final streakShown = (report.streak.length * _interval(0.24, 0.56)).round();
+    final hotdogsShown = (report.avgDailyHotdogs * _interval(0.32, 0.68)).round();
+    final miniDogsProgress = _interval(0.34, 0.72, Curves.linear);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'My Year in Motion',
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 24,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -0.6,
-            height: 1.1,
+        _stagger(
+          0.0,
+          0.18,
+          Text(
+            'My Year in Motion',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.6,
+              height: 1.1,
+            ),
+          ),
+          offsetY: 12,
+        ),
+        const SizedBox(height: 10),
+        _stagger(
+          0.04,
+          0.24,
+          _glassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'TOTAL STEPS',
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatInt(stepsShown),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 34,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -1.2,
+                      height: 1.05,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${_fmtDist(report.totalKm, report.totalMiles)}  ·  ${formatInt(report.avgDailySteps)}/day avg',
+                  style: TextStyle(color: palette.textMuted, fontSize: 11.5, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 10),
-        _glassCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        _stagger(
+          0.16,
+          0.36,
+          Row(
             children: [
-              Text(
-                'TOTAL STEPS',
-                style: TextStyle(
-                  color: palette.accent,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.6,
-                ),
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  formatInt(report.totalSteps),
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 34,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1.2,
-                    height: 1.05,
+              Expanded(
+                child: _glassCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'BEST DAY',
+                        style: TextStyle(
+                          color: palette.accent2,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          report.peakStepDay != null ? formatInt(peakShown) : '—',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        report.peakStepDay?.shortDate ?? 'steps',
+                        style: TextStyle(color: palette.textMuted, fontSize: 10.5),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '${_fmtDist(report.totalKm, report.totalMiles)}  ·  ${formatInt(report.avgDailySteps)}/day avg',
-                style: TextStyle(color: palette.textMuted, fontSize: 11.5, fontWeight: FontWeight.w500),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _glassCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'LONGEST STREAK',
+                        style: TextStyle(
+                          color: palette.accent,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '$streakShown days',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Peak: ${report.peakMonth.shortLabel}',
+                        style: TextStyle(color: palette.textMuted, fontSize: 10.5),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _glassCard(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'BEST DAY',
-                      style: TextStyle(
-                        color: palette.accent2,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        report.peakStepDay != null ? formatInt(report.peakStepDay!.steps) : '—',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      report.peakStepDay?.shortDate ?? 'steps',
-                      style: TextStyle(color: palette.textMuted, fontSize: 10.5),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _glassCard(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'LONGEST STREAK',
-                      style: TextStyle(
-                        color: palette.accent,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${report.streak.length} days',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      'Peak: ${report.peakMonth.shortLabel}',
-                      style: TextStyle(color: palette.textMuted, fontSize: 10.5),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
         if (report.avgDailyHotdogs > 0) ...[
           const SizedBox(height: 9),
+          _stagger(
+            0.28,
+            0.48,
+            _glassCard(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const HotdogVector(width: 18, height: 10),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'HOTDOG INDEX',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.accent,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '${formatInt(hotdogsShown)} / day',
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(5, (idx) {
+                          final filled = idx < (report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
+                          final dogStart = idx * 0.14;
+                          final dogRaw = ((miniDogsProgress - dogStart) / 0.44).clamp(0.0, 1.0);
+                          final dogScale = dogRaw >= 1.0
+                              ? 1.0
+                              : (0.35 + 0.65 * Curves.easeOutBack.transform(dogRaw)).clamp(0.0, 1.25);
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 2),
+                            child: Opacity(
+                              opacity: dogRaw,
+                              child: Transform.scale(
+                                scale: dogScale,
+                                child: HotdogVector(width: 16, height: 9.5, filled: filled),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${report.totalYearHotdogs >= 1000000 ? '${(report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(report.totalYearHotdogs)} all year',
+                        style: TextStyle(color: palette.textMuted, fontSize: 10, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 9),
+        _stagger(
+          0.40,
+          0.60,
           _glassCard(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'TOP EXERCISES',
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (top5.isEmpty)
+                  Text(
+                    '${report.totalActiveHours} active hours logged',
+                    style: TextStyle(color: palette.textMuted, fontSize: 12),
+                  )
+                else
+                  ...List.generate(top5.length, (i) {
+                    final ex = top5[i];
+                    final targetPct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
+                    final barT = _interval(0.46 + i * 0.045, 0.72 + i * 0.04);
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 7),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                child: Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    color: palette.accent,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  '${ex.emoji} ${ex.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
+                                style: TextStyle(color: palette.textMuted, fontSize: 10.5),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 18),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: LinearProgressIndicator(
+                                value: targetPct * barT,
+                                minHeight: 4,
+                                backgroundColor: Colors.white.withAlpha(31),
+                                valueColor: AlwaysStoppedAnimation(ex.color),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _stagger(
+          0.56,
+          0.76,
+          _glassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          const HotdogVector(width: 18, height: 10),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              'HOTDOG INDEX',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.accent,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        'FITNESS AURA',
+                        style: TextStyle(
+                          color: palette.accent2,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                        ),
                       ),
-                      const SizedBox(height: 3),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${formatInt(report.avgDailyHotdogs)} / day',
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 19,
-                            fontWeight: FontWeight.w900,
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        report.archetype.title,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(5, (idx) {
-                        final filled = idx < (report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 2),
-                          child: HotdogVector(width: 16, height: 9.5, filled: filled),
-                        );
-                      }),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: palette.accent.withAlpha(46),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: palette.accent.withAlpha(128)),
+                  ),
+                  child: Text(
+                    '${report.workoutCount} WORKOUTS',
+                    style: TextStyle(
+                      color: palette.accent,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${report.totalYearHotdogs >= 1000000 ? '${(report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(report.totalYearHotdogs)} all year',
-                      style: TextStyle(color: palette.textMuted, fontSize: 10, fontWeight: FontWeight.w600),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
-        const SizedBox(height: 9),
-        _glassCard(
-          padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'TOP EXERCISES',
-                style: TextStyle(
-                  color: palette.accent,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.6,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (top5.isEmpty)
-                Text(
-                  '${report.totalActiveHours} active hours logged',
-                  style: TextStyle(color: palette.textMuted, fontSize: 12),
-                )
-              else
-                ...List.generate(top5.length, (i) {
-                  final ex = top5[i];
-                  final pct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
-                  return Padding(
-                    padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 7),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 18,
-                              child: Text(
-                                '${i + 1}',
-                                style: TextStyle(
-                                  color: palette.accent,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                '${ex.emoji} ${ex.name}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
-                              style: TextStyle(color: palette.textMuted, fontSize: 10.5),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 18),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(3),
-                            child: LinearProgressIndicator(
-                              value: pct,
-                              minHeight: 4,
-                              backgroundColor: Colors.white.withAlpha(31),
-                              valueColor: AlwaysStoppedAnimation(ex.color),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        _glassCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'FITNESS AURA',
-                      style: TextStyle(
-                        color: palette.accent2,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      report.archetype.title,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: palette.accent.withAlpha(46),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: palette.accent.withAlpha(128)),
-                ),
-                child: Text(
-                  '${report.workoutCount} WORKOUTS',
-                  style: TextStyle(
-                    color: palette.accent,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ],
@@ -697,117 +786,148 @@ class ShareableStoryCard extends StatelessWidget {
     final totalDogsLabel = report.totalYearHotdogs >= 1000000
         ? '${(report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M'
         : formatInt(report.totalYearHotdogs);
+    final counterShown = (report.avgDailyHotdogs * _interval(0.08, 0.56)).round();
+    final meterProgress = _interval(0.20, 0.78, Curves.linear);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const HotdogVector(width: 22, height: 13),
-            const SizedBox(width: 7),
-            Text(
-              'THE HOTDOG INDEX',
-              style: TextStyle(
-                color: palette.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 2.0,
+        _stagger(
+          0.0,
+          0.20,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const HotdogVector(width: 22, height: 13),
+                  const SizedBox(width: 7),
+                  Text(
+                    'THE HOTDOG INDEX',
+                    style: TextStyle(
+                      color: palette.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.0,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'My average day, laid end-to-end in hotdogs.',
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            height: 1.2,
+              const SizedBox(height: 8),
+              Text(
+                'My average day, laid end-to-end in hotdogs.',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  height: 1.2,
+                ),
+              ),
+            ],
           ),
+          offsetY: 14,
         ),
         const SizedBox(height: 12),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            formatInt(report.avgDailyHotdogs),
-            style: TextStyle(
-              color: palette.accent,
-              fontSize: 52,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -1.6,
-              height: 1.0,
-            ),
+        _stagger(
+          0.06,
+          0.28,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  formatInt(counterShown),
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontSize: 52,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1.6,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+              Text(
+                'HOTDOGS PER DAY',
+                style: TextStyle(
+                  color: palette.accent2,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.2,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${formatInt(report.avgDailySteps)} avg steps/day · 15 cm standard frankfurter',
+                style: TextStyle(color: palette.textMuted, fontSize: 11),
+              ),
+            ],
           ),
-        ),
-        Text(
-          'HOTDOGS PER DAY',
-          style: TextStyle(
-            color: palette.accent2,
-            fontSize: 13,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 2.2,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${formatInt(report.avgDailySteps)} avg steps/day · 15 cm standard frankfurter',
-          style: TextStyle(color: palette.textMuted, fontSize: 11),
+          offsetY: 16,
         ),
         const SizedBox(height: 18),
-        _glassCard(
-          padding: const EdgeInsets.all(14),
-          child: HotdogRowMeter(
-            avgDailyHotdogs: report.avgDailyHotdogs,
-            accentColor: palette.accent,
-            mutedColor: palette.textMuted,
-            compact: true,
+        _stagger(
+          0.16,
+          0.36,
+          _glassCard(
+            padding: const EdgeInsets.all(14),
+            child: HotdogRowMeter(
+              avgDailyHotdogs: report.avgDailyHotdogs,
+              accentColor: palette.accent,
+              mutedColor: palette.textMuted,
+              compact: true,
+              progress: meterProgress,
+            ),
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _glassCard(
-                padding: const EdgeInsets.all(13),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      totalDogsLabel,
-                      style: TextStyle(
-                        color: palette.accent,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
+        _stagger(
+          0.48,
+          0.74,
+          Row(
+            children: [
+              Expanded(
+                child: _glassCard(
+                  padding: const EdgeInsets.all(13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        totalDogsLabel,
+                        style: TextStyle(
+                          color: palette.accent,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                    Text('Hotdogs All Year', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
-                  ],
+                      Text('Hotdogs All Year', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _glassCard(
-                padding: const EdgeInsets.all(13),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _fmtDistDec(report.avgDailyKm, report.avgDailyMiles),
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
+              const SizedBox(width: 10),
+              Expanded(
+                child: _glassCard(
+                  padding: const EdgeInsets.all(13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _fmtDistDec(report.avgDailyKm, report.avgDailyMiles),
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                    Text('Daily Sausage Line', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
-                  ],
+                      Text('Daily Sausage Line', style: TextStyle(color: palette.textMuted, fontSize: 10.5)),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -1400,6 +1520,381 @@ class ShareableStoryCard extends StatelessWidget {
     );
   }
 
+  String _fmtWeight(double kg, double lbs) =>
+      useMiles ? '${lbs.toStringAsFixed(1)} lbs' : '${kg.toStringAsFixed(1)} kg';
+
+  String _fmtWeightDelta(double deltaKg, double deltaLbs) {
+    final v = useMiles ? deltaLbs : deltaKg;
+    final unit = useMiles ? 'lbs' : 'kg';
+    if (v.abs() < 0.05) return 'Steady (0.0 $unit)';
+    final sign = v > 0 ? '+' : '';
+    return '$sign${v.toStringAsFixed(1)} $unit';
+  }
+
+  String _fmtSigned(double v, String suffix) {
+    if (v.abs() < 0.05) return '0.0$suffix';
+    return '${v > 0 ? '+' : ''}${v.toStringAsFixed(1)}$suffix';
+  }
+
+  Widget _deltaRow(String start, String end, Color textColor, Color arrowColor, double fontSize) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(start, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: FontWeight.w900)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: Icon(Icons.arrow_forward_rounded, color: arrowColor, size: fontSize * 0.85),
+          ),
+          Text(end, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWeightBody() {
+    final w = options.showWeight ? report.weight : null;
+    final bf = options.showBodyFat ? report.extras.bodyFat : null;
+    final bmi = options.showBmi ? report.extras.bmi : null;
+    if (w == null && bf == null && bmi == null) return _buildSummaryBody();
+
+    final chartProgress = _interval(0.18, 0.78, Curves.easeOutCubic);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _stagger(
+          0.0,
+          0.20,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'BODY COMPOSITION',
+                style: TextStyle(
+                  color: palette.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.0,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Start to finish in ${report.labelYear}.',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  height: 1.18,
+                ),
+              ),
+            ],
+          ),
+          offsetY: 12,
+        ),
+        if (w != null) ...[
+          const SizedBox(height: 14),
+          _stagger(
+            0.08,
+            0.30,
+            Row(
+              children: [
+                Expanded(
+                  child: _glassCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('START · ${w.startDate.toUpperCase()}',
+                            style: TextStyle(color: palette.accent2, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _fmtWeight(w.startKg, w.startLbs),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _glassCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('END · ${w.endDate.toUpperCase()}',
+                            style: TextStyle(color: palette.accent, fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _fmtWeight(w.endKg, w.endLbs),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          _stagger(
+            0.16,
+            0.40,
+            _glassCard(
+              padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('NET CHANGE',
+                          style: TextStyle(color: palette.textMuted, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: palette.accent.withAlpha(42),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: palette.accent.withAlpha(130)),
+                        ),
+                        child: Text(
+                          _fmtWeightDelta(w.deltaKg, w.deltaLbs),
+                          style: TextStyle(color: palette.accent, fontSize: 11, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  WeightTrendChart(
+                    points: w.points,
+                    accentColor: palette.accent,
+                    secondaryColor: palette.accent2,
+                    startLabel: '${w.startDate} · ${_fmtWeight(w.startKg, w.startLbs)}',
+                    endLabel: '${w.endDate} · ${_fmtWeight(w.endKg, w.endLbs)}',
+                    height: 92,
+                    compact: true,
+                    progress: chartProgress,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (bf != null || bmi != null) ...[
+          const SizedBox(height: 10),
+          _stagger(
+            0.42,
+            0.68,
+            Row(
+              children: [
+                if (bf != null)
+                  Expanded(
+                    child: _glassCard(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('BODY FAT %',
+                              style: TextStyle(color: palette.accent, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                          const SizedBox(height: 4),
+                          _deltaRow(
+                            '${bf.start.toStringAsFixed(1)}%',
+                            '${bf.end.toStringAsFixed(1)}%',
+                            palette.textPrimary,
+                            palette.accent,
+                            17,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${_fmtSigned(bf.delta, '%')} change',
+                            style: TextStyle(color: palette.textMuted, fontSize: 10.5, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (bf != null && bmi != null) const SizedBox(width: 10),
+                if (bmi != null)
+                  Expanded(
+                    child: _glassCard(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('BMI',
+                              style: TextStyle(color: palette.accent2, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                          const SizedBox(height: 4),
+                          _deltaRow(
+                            bmi.start.toStringAsFixed(1),
+                            bmi.end.toStringAsFixed(1),
+                            palette.textPrimary,
+                            palette.accent2,
+                            17,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${_fmtSigned(bmi.delta, '')} change',
+                            style: TextStyle(color: palette.textMuted, fontSize: 10.5, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildExtrasBody() {
+    final ex = report.extras;
+    final tiles = <({IconData icon, String label, Widget valueWidget, String sub})>[];
+
+    if (options.showVo2Max && ex.vo2Max != null) {
+      final v = ex.vo2Max!;
+      tiles.add((
+        icon: Icons.air_rounded,
+        label: 'VO2 MAX · CARDIO FITNESS',
+        valueWidget: v.count >= 2
+            ? _deltaRow(
+                v.start.toStringAsFixed(1),
+                v.end.toStringAsFixed(1),
+                palette.textPrimary,
+                palette.accent,
+                23,
+              )
+            : Text(
+                v.end.toStringAsFixed(1),
+                style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+              ),
+        sub: v.count >= 2
+            ? '${_fmtSigned(v.delta, '')} mL/kg/min across ${v.count} readings'
+            : 'mL/kg/min cardio fitness score',
+      ));
+    }
+    if (options.showHrv && ex.avgHrvMs != null) {
+      tiles.add((
+        icon: Icons.monitor_heart_rounded,
+        label: 'AVG HRV (RMSSD)',
+        valueWidget: Text(
+          '${ex.avgHrvMs} ms',
+          style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+        ),
+        sub: 'Heart rate variability recovery baseline',
+      ));
+    }
+    if (options.showSpo2 && ex.avgSpo2 != null) {
+      tiles.add((
+        icon: Icons.bloodtype_rounded,
+        label: 'BLOOD OXYGEN (SpO2)',
+        valueWidget: Text(
+          '${ex.avgSpo2!.toStringAsFixed(1)}%',
+          style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+        ),
+        sub: ex.minSpo2 != null ? 'Avg saturation · min ${ex.minSpo2!.toStringAsFixed(1)}%' : 'Average blood oxygen',
+      ));
+    }
+    if (options.showFloors && ex.totalFloors > 0) {
+      final burj = (ex.totalFloors / 163.0).toStringAsFixed(1);
+      tiles.add((
+        icon: Icons.stairs_rounded,
+        label: 'FLOORS CLIMBED',
+        valueWidget: Text(
+          '${formatInt(ex.totalFloors)} floors',
+          style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+        ),
+        sub: 'Like climbing the Burj Khalifa $burj×',
+      ));
+    }
+    if (options.showHydration && ex.totalWaterLiters > 0) {
+      final valStr = useMiles
+          ? '${formatInt(ex.totalWaterLiters * 0.264172)} gal'
+          : '${formatInt(ex.totalWaterLiters)} L';
+      final avgStr = useMiles
+          ? '${(ex.avgDailyWaterLiters * 33.814).round()} fl oz/day'
+          : '${ex.avgDailyWaterLiters.toStringAsFixed(1)} L/day avg';
+      tiles.add((
+        icon: Icons.water_drop_rounded,
+        label: 'HYDRATION LOGGED',
+        valueWidget: Text(
+          valStr,
+          style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+        ),
+        sub: avgStr,
+      ));
+    }
+
+    if (tiles.isEmpty) return _buildSummaryBody();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'BONUS METRICS',
+          style: TextStyle(
+            color: palette.accent,
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.0,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Deep telemetry from ${report.labelYear}.',
+          style: TextStyle(color: palette.textPrimary, fontSize: 22, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 14),
+        ...tiles.take(4).map((t) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _glassCard(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(t.icon, color: palette.accent2, size: 13),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            t.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.accent2,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    t.valueWidget,
+                    const SizedBox(height: 2),
+                    Text(t.sub, style: TextStyle(color: palette.textMuted, fontSize: 11)),
+                  ],
+                ),
+              ),
+            )),
+      ],
+    );
+  }
+
   Widget _buildArchetypeBody() {
     final a = report.archetype;
     final emoji = report.topExercises.isNotEmpty ? report.topExercises.first.emoji : '⚡';
@@ -1512,6 +2007,34 @@ class _GlowOrb extends StatelessWidget {
         shape: BoxShape.circle,
         gradient: RadialGradient(
           colors: [color, color.withAlpha(0)],
+        ),
+      ),
+    );
+  }
+}
+
+/// Sleek diagonal gloss sweep rendered over animated story cards during the finale hold.
+class _CardShimmerSweep extends StatelessWidget {
+  const _CardShimmerSweep({required this.progress, required this.tint});
+  final double progress;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final pos = -1.6 + progress * 3.2;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment(pos - 0.65, -1.0),
+          end: Alignment(pos + 0.65, 1.0),
+          colors: [
+            Colors.transparent,
+            tint.withAlpha(24),
+            Colors.white.withAlpha(46),
+            tint.withAlpha(20),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
         ),
       ),
     );

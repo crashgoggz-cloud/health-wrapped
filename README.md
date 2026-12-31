@@ -47,28 +47,31 @@ Your health history is deeply personal. Health Wrapped is built so it **cannot**
 
 ---
 
-## What's Inside Your Wrapped (10-Slide Story Flow)
+## What's Inside Your Wrapped (Story Flow + Optional Stat Pages)
 
-Tap left/right to jump, swipe horizontally, hold to pause, switch **Year** (`2026`, `2025`, `All-Time`), or toggle **KM / MI** at any time:
+Tap left/right to jump, swipe horizontally, hold to pause, tap **Stats** to toggle optional metrics, switch **Year** (`2026`, `2025`, `All-Time`), or toggle **KM / MI** (`kg` / `lbs`) at any time:
 
 | # | Slide | What It Reveals |
 |---|-------|-----------------|
 | 1 | **Intro Splash** | Days tracked, total workouts, and detected sources |
 | 2 | **Step Empire** | Total annual steps, daily average, 10k+ days, distance & marathon equivalents |
 | 3 | **Pizza Circumference** | Your annual distance turned into the crust of a giant pizza (`Diameter = Distance ÷ π`) with real-world landmark scale (*London*, *Ireland*, *UK & France*, *Texas*, *Pluto*, *the Moon*) |
-| 4 | **The Hotdog Index** | Your average daily steps laid end-to-end in 6-inch hotdogs, shown as a visual hotdog row + annual hotdog total |
+| 4 | **The Hotdog Index** | Your average daily steps laid end-to-end in 6-inch hotdogs, shown as an animated hotdog parade row + annual hotdog total |
 | 5 | **Record Breaker** | Your single highest-step day of the year, date, distance, calories & multiplier vs average |
 | 6 | **Top 5 Exercises** | Ranked workout leaderboard by time & session count + your longest single session |
 | 7 | **Consistency & Rhythm** | 12-month momentum bar chart, peak month, longest active streak, strongest weekday & preferred workout window |
 | 8 | **Engine Room** | Calories burned (with pizza-slice equivalent), average resting heart rate / Heart Points, and nightly sleep stats |
-| 9 | **Your Fitness Aura** | Deterministic fitness archetype (*The Dawn Strider*, *The Iron Ritualist*, *The Asphalt Chaser*, *The Cadence Machine*, *The Weekend Explorer*, etc.) |
-| 10 | **Wrapped Summary** | Signature all-in-one bento card ready to post |
+| 9 | **Body Composition *(Optional)*** | Start → End **Weight** (`kg` / `lbs`) with glowing trend curve, Start → End **Body Fat %**, and **BMI** — toggle each individually via **Stats** |
+| 10 | **Bonus Metrics *(Optional)*** | Start → End **VO2 Max**, average **HRV**, **Blood Oxygen (SpO2)**, **Floors Climbed**, and **Hydration** — toggle each individually via **Stats** |
+| 11 | **Your Fitness Aura** | Deterministic fitness archetype (*The Dawn Strider*, *The Iron Ritualist*, *The Asphalt Chaser*, *The Cadence Machine*, *The Weekend Explorer*, etc.) |
+| 12 | **Wrapped Summary** | Signature all-in-one bento card (including the Hotdog Index) ready to post |
 
-### Instagram Stories Sharing
+### Instagram Stories Sharing (Photo PNG & Animated MP4 Video)
 Tap **Share to Instagram** on any slide to open the **1080×1920 (9:16)** card studio:
-- Switch between **Wrapped Summary** or any individual slide card (including **Pizza Orbit** & **Hotdog Index**).
+- Toggle between **Photo (PNG)** and **Animated (MP4)** (4-second 1080×1920 H.264 video encoded 100% locally via Android's built-in hardware `MediaCodec`).
+- Switch between **Wrapped Summary** or any enabled slide card (including **Pizza Orbit**, **Hotdog Index**, **Body Stats**, and **Bonus Metrics**).
 - Swap between **4 color palettes** (*Neon Pulse*, *Sunset Blaze*, *Acid Pop*, *Midnight Luxe*).
-- Tap **Share to Instagram** to launch Android's native Share Sheet (pick **Instagram Stories** or **Feed**) or **Save** straight into `Photos → Health Wrapped`.
+- Tap **Share Video / Share to Instagram** to launch Android's native Share Sheet or **Save** straight into `Photos / Movies → Health Wrapped`.
 
 ---
 
@@ -83,10 +86,10 @@ Tap **Share to Instagram** on any slide to open the **1080×1920 (9:16)** card s
    - Even if your archive contains unrelated Takeout folders (such as Google Photos), Health Wrapped reads only the ZIP Central Directory and skips non-health entries before decompressing.
 
 ### Supported Formats
-- **Google Health Takeout (`_GoogleData`)**: `steps_*.csv`, `distance_*.csv`, `calories_*.csv`, `daily_resting_heart_rate*.csv`, `exercise*.csv`, `sleep*.csv`, `active_minutes*.csv`
+- **Google Health Takeout (`_GoogleData`)**: `steps_*.csv`, `distance_*.csv`, `calories_*.csv`, `daily_resting_heart_rate*.csv`, `exercise*.csv`, `sleep*.csv`, `active_minutes*.csv`, `weight*.csv`, `body_fat*.csv`, `body_composition*.csv`, `spo2*.csv`, `vo2_max*.csv`, `hrv*.csv`, `floors*.csv`, `hydration*.csv`
 - **Google Fit Takeout**: `Daily activity metrics.csv`, `Daily Summaries.csv`, per-day `YYYY-MM-DD.csv`, `All Sessions/*.json`, `Activities/*.tcx`, `All Data/derived_com.google.*.json`
-- **Fitbit Takeout (Classic & Google-migrated)**: `steps-*.json`, `distance-*.json`, `calories-*.json`, `exercise-*.json`, `sleep-*.json`, `sleep_score.csv`, `resting_heart_rate-*.json`, `active_zone_minutes-*.csv`, `moderately/very_active_minutes-*.json`
-- **Android Health Connect**: Exported `.zip` / `.db` SQLite database (parsed natively on-device via Android's built-in SQLite engine)
+- **Fitbit Takeout (Classic & Google-migrated)**: `steps-*.json`, `distance-*.json`, `calories-*.json`, `exercise-*.json`, `sleep-*.json`, `sleep_score.csv`, `resting_heart_rate-*.json`, `active_zone_minutes-*.csv`, `moderately/very_active_minutes-*.json`, `weight-*.json` (weight, body fat, BMI), `demographic_vo2_max-*.json`, `floors-*.json`, `water_logs-*.json`, `hrv*.csv`, `oxygen_saturation*.csv`
+- **Android Health Connect**: Exported `.zip` / `.db` SQLite database (steps, distance, calories, workouts, sleep, resting HR, weight, body fat, SpO2, VO2 Max, HRV, floors, hydration — aggregated natively on-device via SQLite)
 
 ---
 

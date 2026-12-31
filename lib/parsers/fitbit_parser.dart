@@ -258,3 +258,135 @@ void parseFitbitRestingHrJson(String text, HealthDataset dataset) {
     dataset.filesParsed++;
   }
 }
+
+void parseFitbitWeightJson(String text, HealthDataset dataset) {
+  final arr = _decodeList(text);
+  if (arr == null || arr.isEmpty) return;
+
+  var added = 0;
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
+    if (item is! Map) continue;
+    final dk = toDateKey(item['date'] ?? item['dateTime'] ?? item['time']);
+    if (dk == null) continue;
+
+    final day = dataset.ensureDay(dk);
+    var rowHit = false;
+
+    final raw = toDoubleSafe(item['weight']);
+    if (raw > 0) {
+      // Classic Fitbit Takeout weight-*.json stores weight in lbs (unless grams or explicit kg unit).
+      final unit = (item['unit'] ?? '').toString().toLowerCase();
+      final double kg;
+      if (raw > 1000) {
+        kg = raw / 1000.0;
+      } else if (unit.contains('kg') || unit.contains('kilo')) {
+        kg = raw;
+      } else {
+        kg = raw * 0.45359237;
+      }
+      if (kg >= 20 && kg <= 350) {
+        day.addWeightKg(kg);
+        rowHit = true;
+      }
+    }
+
+    final fat = toDoubleSafe(item['fat'] ?? item['bodyFat']);
+    if (fat >= 2 && fat <= 75) {
+      day.addBodyFatPct(fat);
+      rowHit = true;
+    }
+
+    final bmi = toDoubleSafe(item['bmi']);
+    if (bmi >= 10 && bmi <= 80) {
+      day.addBmi(bmi);
+      rowHit = true;
+    }
+
+    if (rowHit) added++;
+  }
+
+  if (added > 0) {
+    dataset.sources.add('Fitbit');
+    dataset.filesParsed++;
+  }
+}
+
+void parseFitbitVo2MaxJson(String text, HealthDataset dataset) {
+  final arr = _decodeList(text);
+  if (arr == null || arr.isEmpty) return;
+
+  var added = 0;
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
+    if (item is! Map) continue;
+    final dk = toDateKey(item['dateTime'] ?? item['date']);
+    if (dk == null) continue;
+    final valObj = item['value'];
+    final vo2 = toDoubleSafe(
+      valObj is Map
+          ? (valObj['filteredDemographicVO2Max'] ?? valObj['demographicVO2Max'] ?? valObj['vo2Max'])
+          : valObj,
+    );
+    if (vo2 >= 15 && vo2 <= 95) {
+      dataset.ensureDay(dk).addVo2Max(vo2);
+      added++;
+    }
+  }
+
+  if (added > 0) {
+    dataset.sources.add('Fitbit');
+    dataset.filesParsed++;
+  }
+}
+
+void parseFitbitFloorsJson(String text, HealthDataset dataset) {
+  final dailyTotals = _accumulateFitbitSeries(text);
+  if (dailyTotals == null) return;
+
+  for (final entry in dailyTotals.entries) {
+    final day = dataset.ensureDay(entry.key);
+    final floors = entry.value.round();
+    if (floors > day.floors) day.floors = floors;
+  }
+
+  dataset.sources.add('Fitbit');
+  dataset.filesParsed++;
+}
+
+void parseFitbitWaterJson(String text, HealthDataset dataset) {
+  final arr = _decodeList(text);
+  if (arr == null || arr.isEmpty) return;
+
+  final dailyTotals = <String, double>{};
+  for (var i = 0; i < arr.length; i++) {
+    final item = arr[i];
+    if (item is! Map) continue;
+    final dk = toDateKey(item['date'] ?? item['dateTime']);
+    if (dk == null) continue;
+    final amt = toDoubleSafe(item['waterAmount'] ?? item['amount'] ?? item['value']);
+    if (amt <= 0) continue;
+    final unit = (item['measurementUnit'] ?? item['unit'] ?? 'ml').toString().toLowerCase();
+    final double ml;
+    if (unit.contains('oz')) {
+      ml = amt * 29.5735;
+    } else if (unit.contains('cup')) {
+      ml = amt * 236.588;
+    } else if (unit == 'l' || unit.contains('liter') || unit.contains('litre')) {
+      ml = amt * 1000.0;
+    } else {
+      ml = amt;
+    }
+    dailyTotals[dk] = (dailyTotals[dk] ?? 0) + ml;
+  }
+
+  for (final entry in dailyTotals.entries) {
+    final day = dataset.ensureDay(entry.key);
+    if (entry.value > day.waterMl) day.waterMl = entry.value;
+  }
+
+  if (dailyTotals.isNotEmpty) {
+    dataset.sources.add('Fitbit');
+    dataset.filesParsed++;
+  }
+}

@@ -130,6 +130,33 @@ void main() {
         ds,
       );
 
+      parseFitbitWeightJson(
+        '''[
+          {"date": "01/05/26", "weight": 185.0, "fat": 22.4, "bmi": 26.2},
+          {"date": "12/15/26", "weight": 174.0, "fat": 19.1, "bmi": 24.6}
+        ]''',
+        ds,
+      );
+      parseFitbitVo2MaxJson(
+        '''[
+          {"dateTime": "01/05/26 00:00:00", "value": {"filteredDemographicVO2Max": 44.5}},
+          {"dateTime": "12/15/26 00:00:00", "value": {"filteredDemographicVO2Max": 48.2}}
+        ]''',
+        ds,
+      );
+      parseFitbitFloorsJson(
+        '''[
+          {"dateTime": "05/10/26 08:00:00", "value": "14"}
+        ]''',
+        ds,
+      );
+      parseFitbitWaterJson(
+        '''[
+          {"date": "05/10/26", "waterAmount": 2500, "measurementUnit": "ml"}
+        ]''',
+        ds,
+      );
+
       finalizeDataset(ds);
       final report = buildWrappedReport(ds, selectedYear: '2026');
 
@@ -140,6 +167,15 @@ void main() {
       expect(report.sleep.avgHours, 7.5);
       expect(report.avgRestingHr, 54);
       expect(report.totalHeartPoints, 38);
+      expect(report.weight, isNotNull);
+      expect(report.weight!.startLbs, closeTo(185.0, 0.2));
+      expect(report.weight!.endLbs, closeTo(174.0, 0.2));
+      expect(report.extras.bodyFat?.start, 22.4);
+      expect(report.extras.bodyFat?.end, 19.1);
+      expect(report.extras.bmi?.end, 24.6);
+      expect(report.extras.vo2Max?.end, 48.2);
+      expect(report.extras.totalFloors, 14);
+      expect(report.extras.totalWaterLiters, 2.5);
     });
   });
 
@@ -332,6 +368,29 @@ void main() {
       );
       expect(find.text('My Year in Motion'), findsOneWidget);
       expect(find.text('TOP EXERCISES'), findsOneWidget);
+
+      // Verify animated frames render cleanly with zero layout/opacity assertions
+      for (final slideId in const ['summary', 'hotdogs', 'weight', 'extras']) {
+        for (final t in const [0.0, 0.25, 0.55, 0.85, 1.0]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: FittedBox(
+                    child: ShareableStoryCard(
+                      report: report,
+                      slideId: slideId,
+                      palette: kSharePalettes.first,
+                      useMiles: false,
+                      animProgress: t,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+      }
     });
   });
 }

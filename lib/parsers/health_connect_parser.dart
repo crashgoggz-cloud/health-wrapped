@@ -211,6 +211,111 @@ Future<void> parseHealthConnectSqliteFile(String dbPath, HealthDataset dataset) 
       anyData = true;
     }
 
+    // 7. Weight — aggregated natively in SQLite (Health Connect stores grams; normalize if already kg)
+    final weightRows = await _querySafe(
+      db,
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, "
+      'AVG(CASE WHEN weight > 1000 THEN weight / 1000.0 ELSE weight END) AS avg_kg '
+      'FROM weight_record_table WHERE weight > 0 AND time > 0 GROUP BY d',
+    );
+    for (final r in weightRows) {
+      final dk = r['d']?.toString();
+      final kg = toDoubleSafe(r['avg_kg']);
+      if (dk == null || dk.length != 10 || kg < 20 || kg > 350) continue;
+      dataset.ensureDay(dk).addWeightKg(kg);
+      anyData = true;
+    }
+
+    // 8. Body Fat %
+    final bfRows = await _querySafe(
+      db,
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, AVG(percentage) AS avg_bf "
+      'FROM body_fat_record_table WHERE percentage > 0 AND time > 0 GROUP BY d',
+    );
+    for (final r in bfRows) {
+      final dk = r['d']?.toString();
+      final pct = toDoubleSafe(r['avg_bf']);
+      if (dk == null || dk.length != 10 || pct < 2 || pct > 75) continue;
+      dataset.ensureDay(dk).addBodyFatPct(pct);
+      anyData = true;
+    }
+
+    // 9. SpO2 / Blood Oxygen Saturation
+    final spo2Rows = await _querySafe(
+      db,
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, AVG(percentage) AS avg_spo2 "
+      'FROM oxygen_saturation_record_table WHERE percentage > 0 AND time > 0 GROUP BY d',
+    );
+    for (final r in spo2Rows) {
+      final dk = r['d']?.toString();
+      var pct = toDoubleSafe(r['avg_spo2']);
+      if (pct > 0 && pct <= 1.0) pct *= 100.0;
+      if (dk == null || dk.length != 10 || pct < 70 || pct > 100) continue;
+      dataset.ensureDay(dk).addSpo2(pct);
+      anyData = true;
+    }
+
+    // 10. VO2 Max
+    final vo2Rows = await _querySafe(
+      db,
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, "
+      'AVG(vo2_milliliters_per_minute_kilogram) AS avg_vo2 '
+      'FROM vo2_max_record_table WHERE vo2_milliliters_per_minute_kilogram > 0 AND time > 0 GROUP BY d',
+    );
+    for (final r in vo2Rows) {
+      final dk = r['d']?.toString();
+      final v = toDoubleSafe(r['avg_vo2']);
+      if (dk == null || dk.length != 10 || v < 15 || v > 95) continue;
+      dataset.ensureDay(dk).addVo2Max(v);
+      anyData = true;
+    }
+
+    // 11. HRV (RMSSD ms)
+    final hrvRows = await _querySafe(
+      db,
+      "SELECT date(time / 1000, 'unixepoch', 'localtime') AS d, "
+      'AVG(heart_rate_variability_millis) AS avg_hrv '
+      'FROM heart_rate_variability_rmssd_record_table WHERE heart_rate_variability_millis > 0 AND time > 0 GROUP BY d',
+    );
+    for (final r in hrvRows) {
+      final dk = r['d']?.toString();
+      final ms = toDoubleSafe(r['avg_hrv']);
+      if (dk == null || dk.length != 10 || ms < 5 || ms > 250) continue;
+      dataset.ensureDay(dk).addHrvMs(ms);
+      anyData = true;
+    }
+
+    // 12. Floors Climbed
+    final floorRows = await _querySafe(
+      db,
+      "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, SUM(floors) AS total "
+      'FROM floors_climbed_record_table WHERE floors > 0 AND start_time > 0 GROUP BY d',
+    );
+    for (final r in floorRows) {
+      final dk = r['d']?.toString();
+      final f = toIntSafe(r['total']);
+      if (dk == null || dk.length != 10 || f <= 0) continue;
+      final day = dataset.ensureDay(dk);
+      if (f > day.floors) day.floors = f;
+      anyData = true;
+    }
+
+    // 13. Hydration (volume in liters -> mL)
+    final waterRows = await _querySafe(
+      db,
+      "SELECT date(start_time / 1000, 'unixepoch', 'localtime') AS d, SUM(volume) AS total "
+      'FROM hydration_record_table WHERE volume > 0 AND start_time > 0 GROUP BY d',
+    );
+    for (final r in waterRows) {
+      final dk = r['d']?.toString();
+      final raw = toDoubleSafe(r['total']);
+      if (dk == null || dk.length != 10 || raw <= 0) continue;
+      final ml = raw < 20 ? raw * 1000.0 : raw;
+      final day = dataset.ensureDay(dk);
+      if (ml > day.waterMl) day.waterMl = ml;
+      anyData = true;
+    }
+
     if (anyData) {
       dataset.sources.add('Health Connect');
       dataset.filesParsed++;

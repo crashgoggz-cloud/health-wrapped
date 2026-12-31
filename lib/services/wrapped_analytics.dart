@@ -204,6 +204,159 @@ class SleepSummary {
   final int? avgEfficiency;
 }
 
+class WeightPoint {
+  const WeightPoint({
+    required this.date,
+    required this.shortDate,
+    required this.kg,
+  });
+
+  final String date;
+  final String shortDate;
+  final double kg;
+}
+
+class WeightSummary {
+  const WeightSummary({
+    required this.startKg,
+    required this.endKg,
+    required this.deltaKg,
+    required this.minKg,
+    required this.maxKg,
+    required this.startDate,
+    required this.endDate,
+    required this.weighIns,
+    required this.points,
+  });
+
+  static const double _kgToLbs = 2.20462262;
+
+  final double startKg;
+  final double endKg;
+  final double deltaKg;
+  final double minKg;
+  final double maxKg;
+  final String startDate; // e.g. "Jan 1"
+  final String endDate; // e.g. "Dec 20"
+  final int weighIns;
+  final List<WeightPoint> points; // chronological (downsampled <= 24 pts for crisp sparkline)
+
+  double get startLbs => _round1(startKg * _kgToLbs);
+  double get endLbs => _round1(endKg * _kgToLbs);
+  double get deltaLbs => _round1(deltaKg * _kgToLbs);
+  double get minLbs => _round1(minKg * _kgToLbs);
+  double get maxLbs => _round1(maxKg * _kgToLbs);
+}
+
+class MetricDeltaSummary {
+  const MetricDeltaSummary({
+    required this.start,
+    required this.end,
+    required this.delta,
+    required this.min,
+    required this.max,
+    required this.startDate,
+    required this.endDate,
+    required this.count,
+  });
+
+  final double start;
+  final double end;
+  final double delta;
+  final double min;
+  final double max;
+  final String startDate;
+  final String endDate;
+  final int count;
+}
+
+class ExtraMetricsSummary {
+  const ExtraMetricsSummary({
+    this.bodyFat,
+    this.bmi,
+    this.vo2Max,
+    this.avgSpo2,
+    this.minSpo2,
+    this.avgHrvMs,
+    this.totalFloors = 0,
+    this.totalWaterLiters = 0,
+    this.waterDays = 0,
+  });
+
+  final MetricDeltaSummary? bodyFat;
+  final MetricDeltaSummary? bmi;
+  final MetricDeltaSummary? vo2Max;
+  final double? avgSpo2;
+  final double? minSpo2;
+  final int? avgHrvMs;
+  final int totalFloors;
+  final double totalWaterLiters;
+  final int waterDays;
+
+  double get avgDailyWaterLiters => waterDays > 0 ? _round1(totalWaterLiters / waterDays) : 0;
+
+  bool get hasAnyBodyExtra => bodyFat != null || bmi != null;
+  bool get hasAnyBonus =>
+      vo2Max != null || avgHrvMs != null || avgSpo2 != null || totalFloors > 0 || totalWaterLiters > 0;
+}
+
+/// User-configurable toggles for optional Body Composition & Extended Metric stats.
+class WrappedMetricsOptions {
+  const WrappedMetricsOptions({
+    this.showWeight = true,
+    this.showBodyFat = true,
+    this.showBmi = true,
+    this.showVo2Max = true,
+    this.showHrv = true,
+    this.showSpo2 = true,
+    this.showFloors = true,
+    this.showHydration = true,
+  });
+
+  final bool showWeight;
+  final bool showBodyFat;
+  final bool showBmi;
+  final bool showVo2Max;
+  final bool showHrv;
+  final bool showSpo2;
+  final bool showFloors;
+  final bool showHydration;
+
+  WrappedMetricsOptions copyWith({
+    bool? showWeight,
+    bool? showBodyFat,
+    bool? showBmi,
+    bool? showVo2Max,
+    bool? showHrv,
+    bool? showSpo2,
+    bool? showFloors,
+    bool? showHydration,
+  }) {
+    return WrappedMetricsOptions(
+      showWeight: showWeight ?? this.showWeight,
+      showBodyFat: showBodyFat ?? this.showBodyFat,
+      showBmi: showBmi ?? this.showBmi,
+      showVo2Max: showVo2Max ?? this.showVo2Max,
+      showHrv: showHrv ?? this.showHrv,
+      showSpo2: showSpo2 ?? this.showSpo2,
+      showFloors: showFloors ?? this.showFloors,
+      showHydration: showHydration ?? this.showHydration,
+    );
+  }
+
+  bool hasVisibleBodyStats(WrappedReport r) =>
+      (showWeight && r.weight != null) ||
+      (showBodyFat && r.extras.bodyFat != null) ||
+      (showBmi && r.extras.bmi != null);
+
+  bool hasVisibleBonusStats(WrappedReport r) =>
+      (showVo2Max && r.extras.vo2Max != null) ||
+      (showHrv && r.extras.avgHrvMs != null) ||
+      (showSpo2 && r.extras.avgSpo2 != null) ||
+      (showFloors && r.extras.totalFloors > 0) ||
+      (showHydration && r.extras.totalWaterLiters > 0);
+}
+
 class FitnessArchetype {
   const FitnessArchetype({
     required this.title,
@@ -254,6 +407,8 @@ class WrappedReport {
     required this.peakTimeSlot,
     required this.streak,
     required this.sleep,
+    this.weight,
+    this.extras = const ExtraMetricsSummary(),
     required this.archetype,
   });
 
@@ -289,7 +444,12 @@ class WrappedReport {
   final String peakTimeSlot;
   final StreakSummary streak;
   final SleepSummary sleep;
+  final WeightSummary? weight;
+  final ExtraMetricsSummary extras;
   final FitnessArchetype archetype;
+
+  bool get hasAnyOptionalMetrics =>
+      weight != null || extras.hasAnyBodyExtra || extras.hasAnyBonus;
 
   bool get hasVitals =>
       totalCalories > 0 ||
@@ -599,6 +759,18 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
   final dowTotals = List<int>.filled(7, 0);
   final dowCounts = List<int>.filled(7, 0);
   final activeEpochDays = <int>[];
+  final weightEntries = <({String date, double kg})>[];
+  final bodyFatEntries = <({String date, double val})>[];
+  final bmiEntries = <({String date, double val})>[];
+  final vo2Entries = <({String date, double val})>[];
+  var spo2Sum = 0.0;
+  var spo2Count = 0;
+  double? minSpo2;
+  var hrvSum = 0.0;
+  var hrvCount = 0;
+  var totalFloors = 0;
+  var totalWaterMl = 0.0;
+  var waterDays = 0;
 
   for (final d in dataset.daily.values) {
     if (!matchYear(d.date)) continue;
@@ -616,6 +788,33 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     totalHeartPoints += d.heartPoints;
     rhrSum += d.restingHrSum;
     rhrCount += d.restingHrCount;
+    if (d.weightKgCount > 0) {
+      weightEntries.add((date: d.date, kg: d.weightKgSum / d.weightKgCount));
+    }
+    if (d.bodyFatCount > 0) {
+      bodyFatEntries.add((date: d.date, val: d.bodyFatSum / d.bodyFatCount));
+    }
+    if (d.bmiCount > 0) {
+      bmiEntries.add((date: d.date, val: d.bmiSum / d.bmiCount));
+    }
+    if (d.vo2MaxCount > 0) {
+      vo2Entries.add((date: d.date, val: d.vo2MaxSum / d.vo2MaxCount));
+    }
+    if (d.spo2Count > 0) {
+      final daySpo2 = d.spo2Sum / d.spo2Count;
+      spo2Sum += d.spo2Sum;
+      spo2Count += d.spo2Count;
+      if (minSpo2 == null || daySpo2 < minSpo2) minSpo2 = daySpo2;
+    }
+    if (d.hrvCount > 0) {
+      hrvSum += d.hrvSum;
+      hrvCount += d.hrvCount;
+    }
+    totalFloors += d.floors;
+    if (d.waterMl > 0) {
+      totalWaterMl += d.waterMl;
+      waterDays++;
+    }
 
     if (peakDay == null || d.steps > peakDay.steps) {
       peakDay = d;
@@ -783,6 +982,87 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
     );
   }
 
+  // 4. Optional weight summary (chronological start -> end + sparkline points)
+  WeightSummary? weightSummary;
+  if (weightEntries.isNotEmpty) {
+    weightEntries.sort((a, b) => a.date.compareTo(b.date));
+    final firstW = weightEntries.first;
+    final lastW = weightEntries.last;
+    var minKg = firstW.kg;
+    var maxKg = firstW.kg;
+    for (final e in weightEntries) {
+      if (e.kg < minKg) minKg = e.kg;
+      if (e.kg > maxKg) maxKg = e.kg;
+    }
+
+    // Downsample to <= 24 evenly distributed points (always preserving exact first & last)
+    final sampled = <WeightPoint>[];
+    final total = weightEntries.length;
+    if (total <= 24) {
+      for (final e in weightEntries) {
+        sampled.add(WeightPoint(date: e.date, shortDate: formatDateShort(e.date), kg: _round1(e.kg)));
+      }
+    } else {
+      const targetPts = 24;
+      for (var i = 0; i < targetPts; i++) {
+        final idx = (i * (total - 1) / (targetPts - 1)).round();
+        final e = weightEntries[idx];
+        sampled.add(WeightPoint(date: e.date, shortDate: formatDateShort(e.date), kg: _round1(e.kg)));
+      }
+    }
+
+    final startRounded = _round1(firstW.kg);
+    final endRounded = _round1(lastW.kg);
+    weightSummary = WeightSummary(
+      startKg: startRounded,
+      endKg: endRounded,
+      deltaKg: _round1(endRounded - startRounded),
+      minKg: _round1(minKg),
+      maxKg: _round1(maxKg),
+      startDate: formatDateShort(firstW.date),
+      endDate: formatDateShort(lastW.date),
+      weighIns: total,
+      points: sampled,
+    );
+  }
+
+  MetricDeltaSummary? buildDelta(List<({String date, double val})> list) {
+    if (list.isEmpty) return null;
+    list.sort((a, b) => a.date.compareTo(b.date));
+    final first = list.first;
+    final last = list.last;
+    var minV = first.val;
+    var maxV = first.val;
+    for (final e in list) {
+      if (e.val < minV) minV = e.val;
+      if (e.val > maxV) maxV = e.val;
+    }
+    final s = _round1(first.val);
+    final end = _round1(last.val);
+    return MetricDeltaSummary(
+      start: s,
+      end: end,
+      delta: _round1(end - s),
+      min: _round1(minV),
+      max: _round1(maxV),
+      startDate: formatDateShort(first.date),
+      endDate: formatDateShort(last.date),
+      count: list.length,
+    );
+  }
+
+  final extrasSummary = ExtraMetricsSummary(
+    bodyFat: buildDelta(bodyFatEntries),
+    bmi: buildDelta(bmiEntries),
+    vo2Max: buildDelta(vo2Entries),
+    avgSpo2: spo2Count > 0 ? _round1(spo2Sum / spo2Count) : null,
+    minSpo2: minSpo2 != null ? _round1(minSpo2) : null,
+    avgHrvMs: hrvCount > 0 ? (hrvSum / hrvCount).round() : null,
+    totalFloors: totalFloors,
+    totalWaterLiters: _round1(totalWaterMl / 1000.0),
+    waterDays: waterDays,
+  );
+
   return WrappedReport(
     year: selectedYear,
     labelYear: selectedYear == 'all' ? 'All-Time' : selectedYear,
@@ -821,6 +1101,8 @@ WrappedReport buildWrappedReport(HealthDataset dataset, {String selectedYear = '
       avgHours: avgSleepHours,
       avgEfficiency: avgSleepEff,
     ),
+    weight: weightSummary,
+    extras: extrasSummary,
     archetype: archetype,
   );
 }

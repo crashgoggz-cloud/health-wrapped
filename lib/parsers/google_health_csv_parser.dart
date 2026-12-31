@@ -301,6 +301,209 @@ void parseGoogleHealthMetricCsv(String text, String path, HealthDataset dataset)
       dataset.sources.add(sourceLabel);
       dataset.filesParsed++;
     }
+    return;
+  }
+
+  // 8. Weight / Body Fat / BMI CSV (supports grams, kg, lbs, body fat %, and BMI)
+  if (base.contains('weight') ||
+      base.contains('body_composition') ||
+      base.contains('body_fat') ||
+      base.contains('bmi') ||
+      lowerPath.contains('/weight') ||
+      lowerPath.contains('/body')) {
+    final rows = parseCsv(text);
+    if (rows.isEmpty) return;
+
+    final resolver = CsvColumnResolver(rows.first.keys);
+    final dateCols = resolver.resolveKeys(const ['timestamp', 'datetime', 'date_time', 'date', 'time']);
+    final gramCols = resolver.resolveKeys(const ['weight_grams', 'weight (g)', 'grams']);
+    final lbCols = resolver.resolveKeys(const ['weight_lbs', 'weight (lbs)', 'weight (lb)', 'pounds']);
+    final kgCols = resolver.resolveKeys(const ['weight_kg', 'weight (kg)', 'average weight (kg)', 'weight']);
+    final fatCols = resolver.resolveKeys(const ['body_fat_percentage', 'body fat (%)', 'body_fat', 'fat_percentage', 'fat']);
+    final bmiCols = resolver.resolveKeys(const ['bmi', 'body_mass_index']);
+    final valCols = resolver.resolveKeys(const ['value', 'percentage']);
+
+    final isFatFile = base.contains('body_fat');
+    final isBmiFile = base.contains('bmi');
+
+    var added = 0;
+    for (final r in rows) {
+      final dk = toDateKey(CsvColumnResolver.pick(r, dateCols));
+      if (dk == null) continue;
+      final day = dataset.ensureDay(dk);
+      var hit = false;
+
+      if (!isFatFile && !isBmiFile) {
+        double kg = 0;
+        final gVal = toDoubleSafe(CsvColumnResolver.pick(r, gramCols));
+        if (gVal > 0) {
+          kg = gVal / 1000.0;
+        } else {
+          final lbVal = toDoubleSafe(CsvColumnResolver.pick(r, lbCols));
+          if (lbVal > 0) {
+            kg = lbVal * 0.45359237;
+          } else {
+            final raw = toDoubleSafe(CsvColumnResolver.pick(r, kgCols.isNotEmpty ? kgCols : valCols));
+            kg = raw > 1000 ? raw / 1000.0 : raw;
+          }
+        }
+        if (kg >= 20 && kg <= 350) {
+          day.addWeightKg(kg);
+          hit = true;
+        }
+      }
+
+      final fatVal = toDoubleSafe(
+        CsvColumnResolver.pick(r, fatCols.isNotEmpty ? fatCols : (isFatFile ? valCols : const [])),
+      );
+      if (fatVal >= 2 && fatVal <= 75) {
+        day.addBodyFatPct(fatVal);
+        hit = true;
+      }
+
+      final bmiVal = toDoubleSafe(
+        CsvColumnResolver.pick(r, bmiCols.isNotEmpty ? bmiCols : (isBmiFile ? valCols : const [])),
+      );
+      if (bmiVal >= 10 && bmiVal <= 80) {
+        day.addBmi(bmiVal);
+        hit = true;
+      }
+
+      if (hit) added++;
+    }
+
+    if (added > 0) {
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 9. SpO2 / Blood Oxygen Saturation CSV
+  if (base.contains('spo2') || base.contains('oxygen_saturation') || lowerPath.contains('oxygen')) {
+    var added = 0;
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['average_value', 'oxygen_saturation', 'spo2', 'percentage', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final pct = toDoubleSafe(valStr);
+        if (pct < 70 || pct > 100) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dataset.ensureDay(dk).addSpo2(pct);
+        added++;
+      },
+    );
+    if (added > 0) {
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 10. VO2 Max / Cardio Fitness CSV
+  if (base.contains('vo2') || base.contains('cardio_fitness')) {
+    var added = 0;
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['filtered_vo2_max', 'vo2_max', 'cardio_fitness_score', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toDoubleSafe(valStr);
+        if (v < 15 || v > 95) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dataset.ensureDay(dk).addVo2Max(v);
+        added++;
+      },
+    );
+    if (added > 0) {
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 11. HRV (Heart Rate Variability, RMSSD ms) CSV
+  if (base.contains('hrv') || base.contains('heart_rate_variability')) {
+    var added = 0;
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['rmssd', 'daily_rmssd', 'hrv', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final ms = toDoubleSafe(valStr);
+        if (ms < 5 || ms > 250) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dataset.ensureDay(dk).addHrvMs(ms);
+        added++;
+      },
+    );
+    if (added > 0) {
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 12. Floors Climbed CSV
+  if (base.contains('floor')) {
+    final dailyTotals = <String, int>{};
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['floors', 'count', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final f = toIntSafe(valStr);
+        if (f <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + f;
+      },
+    );
+    if (dailyTotals.isNotEmpty) {
+      for (final e in dailyTotals.entries) {
+        final day = dataset.ensureDay(e.key);
+        if (e.value > day.floors) day.floors = e.value;
+      }
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
+    return;
+  }
+
+  // 13. Hydration / Water CSV
+  if (base.contains('water') || base.contains('hydration')) {
+    final dailyTotals = <String, double>{};
+    scanFastTwoColumnCsv(
+      text,
+      dateCandidates: const ['timestamp', 'datetime', 'date_time', 'date'],
+      valueCandidates: const ['volume_ml', 'water_ml', 'amount_ml', 'volume', 'water', 'value'],
+      onRow: (dateStr, valStr) {
+        if (isZeroOrEmptyValue(valStr)) return;
+        final v = toDoubleSafe(valStr);
+        if (v <= 0) return;
+        final dk = toDateKey(dateStr);
+        if (dk == null) return;
+        // Normalize liters (< 15) vs mL
+        final ml = v < 15 ? v * 1000.0 : v;
+        dailyTotals[dk] = (dailyTotals[dk] ?? 0) + ml;
+      },
+    );
+    if (dailyTotals.isNotEmpty) {
+      for (final e in dailyTotals.entries) {
+        final day = dataset.ensureDay(e.key);
+        if (e.value > day.waterMl) day.waterMl = e.value;
+      }
+      dataset.sources.add(sourceLabel);
+      dataset.filesParsed++;
+    }
   }
 }
 
@@ -311,7 +514,11 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
   final isSteps = lower.contains('step_count');
   final isDist = lower.contains('distance');
   final isCals = lower.contains('calories');
-  if (!isSteps && !isDist && !isCals) return;
+  final isWeight = lower.contains('weight');
+  final isBodyFat = lower.contains('body.fat');
+  final isSpo2 = lower.contains('oxygen_saturation');
+  final isHydration = lower.contains('hydration');
+  if (!isSteps && !isDist && !isCals && !isWeight && !isBodyFat && !isSpo2 && !isHydration) return;
 
   dynamic decoded;
   try {
@@ -324,6 +531,8 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
   if (points is! List || points.isEmpty) return;
 
   final dailyTotals = <String, double>{};
+  final dailyCounts = <String, int>{};
+  final isAvgMetric = isWeight || isBodyFat || isSpo2;
   for (var i = 0; i < points.length; i++) {
     final p = points[i];
     if (p is! Map) continue;
@@ -338,6 +547,9 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
     final dk = toDateKey(p['startTimeNanos'] ?? p['endTimeNanos']);
     if (dk == null) continue;
     dailyTotals[dk] = (dailyTotals[dk] ?? 0) + numVal;
+    if (isAvgMetric) {
+      dailyCounts[dk] = (dailyCounts[dk] ?? 0) + 1;
+    }
   }
 
   if (dailyTotals.isEmpty) return;
@@ -357,6 +569,28 @@ void parseGoogleFitAllDataJson(String text, String fileName, HealthDataset datas
     for (final e in dailyTotals.entries) {
       final day = dataset.ensureDay(e.key);
       if (e.value > day.calories) day.calories = e.value;
+    }
+  } else if (isWeight) {
+    for (final e in dailyTotals.entries) {
+      final kg = e.value / (dailyCounts[e.key] ?? 1);
+      dataset.ensureDay(e.key).addWeightKg(kg);
+    }
+  } else if (isBodyFat) {
+    for (final e in dailyTotals.entries) {
+      final pct = e.value / (dailyCounts[e.key] ?? 1);
+      dataset.ensureDay(e.key).addBodyFatPct(pct);
+    }
+  } else if (isSpo2) {
+    for (final e in dailyTotals.entries) {
+      var pct = e.value / (dailyCounts[e.key] ?? 1);
+      if (pct <= 1.0) pct *= 100.0;
+      dataset.ensureDay(e.key).addSpo2(pct);
+    }
+  } else if (isHydration) {
+    for (final e in dailyTotals.entries) {
+      final ml = e.value < 20 ? e.value * 1000.0 : e.value;
+      final day = dataset.ensureDay(e.key);
+      if (ml > day.waterMl) day.waterMl = ml;
     }
   }
 

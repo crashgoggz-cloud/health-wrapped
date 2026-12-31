@@ -171,6 +171,36 @@ WrappedPalette paletteForSlide(String slideId) {
         textPrimary: Colors.white,
         textMuted: Color(0xC2FFFFFF),
       );
+    case 'weight':
+      return const WrappedPalette(
+        id: 'weight',
+        name: 'Glacier Mint',
+        bgColors: [Color(0xFF061520), Color(0xFF0C2E3F), Color(0xFF0A1428)],
+        orb1: Color(0x5638BDF8),
+        orb2: Color(0x5600F5D4),
+        orb3: Color(0x42A78BFA),
+        accent: Color(0xFF00F5D4),
+        accent2: Color(0xFF38BDF8),
+        cardBg: Color(0x18FFFFFF),
+        cardBorder: Color(0x3238BDF8),
+        textPrimary: Colors.white,
+        textMuted: Color(0xC4E0F2FE),
+      );
+    case 'extras':
+      return const WrappedPalette(
+        id: 'extras',
+        name: 'Deep Telemetry',
+        bgColors: [Color(0xFF090C24), Color(0xFF1A174A), Color(0xFF091B2C)],
+        orb1: Color(0x586366F1),
+        orb2: Color(0x5622D3EE),
+        orb3: Color(0x42C084FC),
+        accent: Color(0xFF22D3EE),
+        accent2: Color(0xFFA78BFA),
+        cardBg: Color(0x18FFFFFF),
+        cardBorder: Color(0x30818CF8),
+        textPrimary: Colors.white,
+        textMuted: Color(0xC4E0E7FF),
+      );
     case 'archetype':
       return kSharePalettes[3]; // Midnight Luxe
     case 'intro':

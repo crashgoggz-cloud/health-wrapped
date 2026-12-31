@@ -7,6 +7,7 @@ import '../theme/wrapped_palettes.dart';
 import '../widgets/giant_pizza_widget.dart';
 import '../widgets/hotdog_row_widget.dart';
 import '../widgets/instagram_share_sheet.dart';
+import '../widgets/weight_trend_widget.dart';
 
 class _StorySlideDef {
   const _StorySlideDef({required this.id, required this.label});
@@ -39,6 +40,7 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
   late List<_StorySlideDef> _slides;
 
   bool _useMiles = false;
+  WrappedMetricsOptions _options = const WrappedMetricsOptions();
   int _currentIndex = 0;
   bool _isPaused = false;
 
@@ -81,11 +83,15 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
         const _StorySlideDef(id: 'top-exercises', label: 'Top Exercises'),
       const _StorySlideDef(id: 'rhythm', label: 'Rhythm'),
       if (_report.hasVitals) const _StorySlideDef(id: 'vitals', label: 'Vitals'),
+      if (_options.hasVisibleBodyStats(_report))
+        const _StorySlideDef(id: 'weight', label: 'Body Stats'),
+      if (_options.hasVisibleBonusStats(_report))
+        const _StorySlideDef(id: 'extras', label: 'Bonus Metrics'),
       const _StorySlideDef(id: 'archetype', label: 'Aura'),
       const _StorySlideDef(id: 'summary', label: 'Summary'),
     ];
     if (_currentIndex >= _slides.length) {
-      _currentIndex = 0;
+      _currentIndex = _slides.length - 1;
     }
   }
 
@@ -140,12 +146,59 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
         report: _report,
         initialSlideId: forceSlideId ?? _slides[_currentIndex].id,
         useMiles: _useMiles,
+        options: _options,
       ),
     );
 
     if (mounted && !wasPaused) {
       _progressController.forward();
     }
+  }
+
+  Future<void> _openOptionsSheet() async {
+    final wasPaused = _isPaused;
+    _progressController.stop();
+    HapticFeedback.selectionClick();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _MetricsOptionsSheet(
+        report: _report,
+        useMiles: _useMiles,
+        initialOptions: _options,
+        onChanged: (next) {
+          setState(() {
+            final currentId = _slides[_currentIndex].id;
+            _options = next;
+            _rebuildReport();
+            final keptIdx = _slides.indexWhere((s) => s.id == currentId);
+            if (keptIdx != -1) _currentIndex = keptIdx;
+          });
+        },
+      ),
+    );
+
+    if (mounted && !wasPaused) {
+      _progressController.forward();
+    }
+  }
+
+  String _fmtWeight(double kg, double lbs) =>
+      _useMiles ? '${lbs.toStringAsFixed(1)} lbs' : '${kg.toStringAsFixed(1)} kg';
+
+  String _fmtWeightDelta(double deltaKg, double deltaLbs) {
+    final v = _useMiles ? deltaLbs : deltaKg;
+    final unit = _useMiles ? 'lbs' : 'kg';
+    if (v.abs() < 0.05) return 'Steady (0.0 $unit)';
+    final sign = v > 0 ? '+' : '';
+    return '$sign${v.toStringAsFixed(1)} $unit';
+  }
+
+  String _fmtSigned(double v, String suffix) {
+    if (v.abs() < 0.05) return '0.0$suffix';
+    return '${v > 0 ? '+' : ''}${v.toStringAsFixed(1)}$suffix';
   }
 
   String _fmtDist(double km, double miles) =>
@@ -373,6 +426,36 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
             ),
           ],
           const Spacer(),
+          if (_report.hasAnyOptionalMetrics) ...[
+            GestureDetector(
+              onTap: _openOptionsSheet,
+              child: Container(
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: Colors.black38,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.tune_rounded, color: Colors.white, size: 15),
+                    SizedBox(width: 5),
+                    Text(
+                      'Stats',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           // km / mi unit toggle
           GestureDetector(
             onTap: () => setState(() => _useMiles = !_useMiles),
@@ -511,6 +594,10 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
         return _slideRhythm(palette);
       case 'vitals':
         return _slideVitals(palette);
+      case 'weight':
+        return _slideWeight(palette);
+      case 'extras':
+        return _slideExtras(palette);
       case 'archetype':
         return _slideArchetype(palette);
       case 'summary':
@@ -777,13 +864,19 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
           style: TextStyle(color: palette.textMuted, fontSize: 12.5),
         ),
         const SizedBox(height: 20),
-        _glassCard(
-          palette,
-          padding: const EdgeInsets.all(16),
-          child: HotdogRowMeter(
-            avgDailyHotdogs: _report.avgDailyHotdogs,
-            accentColor: palette.accent,
-            mutedColor: palette.textMuted,
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 1450),
+          curve: Curves.linear,
+          builder: (_, t, __) => _glassCard(
+            palette,
+            padding: const EdgeInsets.all(16),
+            child: HotdogRowMeter(
+              avgDailyHotdogs: _report.avgDailyHotdogs,
+              accentColor: palette.accent,
+              mutedColor: palette.textMuted,
+              progress: t,
+            ),
           ),
         ),
         const SizedBox(height: 14),
@@ -1417,6 +1510,464 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
     );
   }
 
+  Widget _deltaRow(String start, String end, Color textColor, Color arrowColor, double fontSize) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(start, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: FontWeight.w900)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Icon(Icons.arrow_forward_rounded, color: arrowColor, size: fontSize * 0.85),
+          ),
+          Text(end, style: TextStyle(color: textColor, fontSize: fontSize, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+
+  Widget _slideWeight(WrappedPalette palette) {
+    final w = _options.showWeight ? _report.weight : null;
+    final bf = _options.showBodyFat ? _report.extras.bodyFat : null;
+    final bmi = _options.showBmi ? _report.extras.bmi : null;
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'BODY COMPOSITION',
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.6,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: _openOptionsSheet,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(18),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Text(
+                      'OPTIONAL · EDIT',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Start to finish in ${_report.labelYear}.',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                height: 1.15,
+              ),
+            ),
+            if (w != null) ...[
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: _glassCard(
+                      palette,
+                      padding: const EdgeInsets.all(15),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'START · ${w.startDate.toUpperCase()}',
+                            style: TextStyle(
+                              color: palette.accent2,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _fmtWeight(w.startKg, w.startLbs),
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _glassCard(
+                      palette,
+                      padding: const EdgeInsets.all(15),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'END · ${w.endDate.toUpperCase()}',
+                            style: TextStyle(
+                              color: palette.accent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _fmtWeight(w.endKg, w.endLbs),
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _glassCard(
+                palette,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'WEIGHT TREND (${w.weighIns} WEIGH-INS)',
+                          style: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: palette.accent.withAlpha(42),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: palette.accent.withAlpha(140)),
+                          ),
+                          child: Text(
+                            _fmtWeightDelta(w.deltaKg, w.deltaLbs),
+                            style: TextStyle(
+                              color: palette.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 1200),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, t, __) => WeightTrendChart(
+                        points: w.points,
+                        accentColor: palette.accent,
+                        secondaryColor: palette.accent2,
+                        startLabel: '${w.startDate} · ${_fmtWeight(w.startKg, w.startLbs)}',
+                        endLabel: '${w.endDate} · ${_fmtWeight(w.endKg, w.endLbs)}',
+                        height: 112,
+                        progress: t,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Range: ${_fmtWeight(w.minKg, w.minLbs)} low · ${_fmtWeight(w.maxKg, w.maxLbs)} high',
+                      style: TextStyle(color: palette.textMuted, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (bf != null || bmi != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (bf != null)
+                    Expanded(
+                      child: _glassCard(
+                        palette,
+                        padding: const EdgeInsets.all(15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'BODY FAT %',
+                              style: TextStyle(
+                                color: palette.accent,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            _deltaRow(
+                              '${bf.start.toStringAsFixed(1)}%',
+                              '${bf.end.toStringAsFixed(1)}%',
+                              palette.textPrimary,
+                              palette.accent,
+                              20,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${_fmtSigned(bf.delta, '%')} (${bf.startDate}–${bf.endDate})',
+                              style: TextStyle(color: palette.textMuted, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (bf != null && bmi != null) const SizedBox(width: 12),
+                  if (bmi != null)
+                    Expanded(
+                      child: _glassCard(
+                        palette,
+                        padding: const EdgeInsets.all(15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'BMI',
+                              style: TextStyle(
+                                color: palette.accent2,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            _deltaRow(
+                              bmi.start.toStringAsFixed(1),
+                              bmi.end.toStringAsFixed(1),
+                              palette.textPrimary,
+                              palette.accent2,
+                              20,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${_fmtSigned(bmi.delta, '')} (${bmi.startDate}–${bmi.endDate})',
+                              style: TextStyle(color: palette.textMuted, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _slideExtras(WrappedPalette palette) {
+    final ex = _report.extras;
+    final tiles = <({IconData icon, String label, Widget valueWidget, String sub})>[];
+
+    if (_options.showVo2Max && ex.vo2Max != null) {
+      final v = ex.vo2Max!;
+      tiles.add((
+        icon: Icons.air_rounded,
+        label: 'VO2 MAX · CARDIO FITNESS',
+        valueWidget: v.count >= 2
+            ? _deltaRow(
+                v.start.toStringAsFixed(1),
+                v.end.toStringAsFixed(1),
+                palette.textPrimary,
+                palette.accent,
+                27,
+              )
+            : Text(
+                v.end.toStringAsFixed(1),
+                style: TextStyle(color: palette.textPrimary, fontSize: 27, fontWeight: FontWeight.w900),
+              ),
+        sub: v.count >= 2
+            ? '${_fmtSigned(v.delta, '')} mL/kg/min (${v.startDate}–${v.endDate})'
+            : 'mL/kg/min cardio fitness score',
+      ));
+    }
+    if (_options.showHrv && ex.avgHrvMs != null) {
+      tiles.add((
+        icon: Icons.monitor_heart_rounded,
+        label: 'HEART RATE VARIABILITY (HRV)',
+        valueWidget: Text(
+          '${ex.avgHrvMs} ms avg',
+          style: TextStyle(color: palette.textPrimary, fontSize: 27, fontWeight: FontWeight.w900),
+        ),
+        sub: 'Average nightly RMSSD recovery score',
+      ));
+    }
+    if (_options.showSpo2 && ex.avgSpo2 != null) {
+      tiles.add((
+        icon: Icons.bloodtype_rounded,
+        label: 'BLOOD OXYGEN (SpO2)',
+        valueWidget: Text(
+          '${ex.avgSpo2!.toStringAsFixed(1)}% avg',
+          style: TextStyle(color: palette.textPrimary, fontSize: 27, fontWeight: FontWeight.w900),
+        ),
+        sub: ex.minSpo2 != null
+            ? 'Minimum daily average recorded: ${ex.minSpo2!.toStringAsFixed(1)}%'
+            : 'Average blood oxygen saturation',
+      ));
+    }
+    if (_options.showFloors && ex.totalFloors > 0) {
+      final burj = (ex.totalFloors / 163.0).toStringAsFixed(1);
+      tiles.add((
+        icon: Icons.stairs_rounded,
+        label: 'FLOORS CLIMBED',
+        valueWidget: Text(
+          '${formatInt(ex.totalFloors)} floors',
+          style: TextStyle(color: palette.textPrimary, fontSize: 27, fontWeight: FontWeight.w900),
+        ),
+        sub: 'Equivalent to climbing the Burj Khalifa $burj×',
+      ));
+    }
+    if (_options.showHydration && ex.totalWaterLiters > 0) {
+      final valStr = _useMiles
+          ? '${formatInt(ex.totalWaterLiters * 0.264172)} gal'
+          : '${formatInt(ex.totalWaterLiters)} L';
+      final avgStr = _useMiles
+          ? '${(ex.avgDailyWaterLiters * 33.814).round()} fl oz/day across ${ex.waterDays} days'
+          : '${ex.avgDailyWaterLiters.toStringAsFixed(1)} L/day across ${ex.waterDays} days';
+      tiles.add((
+        icon: Icons.water_drop_rounded,
+        label: 'HYDRATION LOGGED',
+        valueWidget: Text(
+          valStr,
+          style: TextStyle(color: palette.textPrimary, fontSize: 27, fontWeight: FontWeight.w900),
+        ),
+        sub: avgStr,
+      ));
+    }
+
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'BONUS METRICS',
+                  style: TextStyle(
+                    color: palette.accent,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.6,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: _openOptionsSheet,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(18),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Text(
+                      'OPTIONAL · EDIT',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Deep telemetry & recovery.',
+              style: TextStyle(color: palette.textPrimary, fontSize: 25, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 18),
+            ...tiles.map((t) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _glassCard(
+                    palette,
+                    padding: const EdgeInsets.all(15),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(t.icon, color: palette.accent2, size: 15),
+                            const SizedBox(width: 7),
+                            Flexible(
+                              child: Text(
+                                t.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.accent2,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        t.valueWidget,
+                        const SizedBox(height: 3),
+                        Text(t.sub, style: TextStyle(color: palette.textMuted, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _slideArchetype(WrappedPalette palette) {
     final a = _report.archetype;
     final emoji = _report.topExercises.isNotEmpty ? _report.topExercises.first.emoji : '⚡';
@@ -1502,258 +2053,324 @@ class _WrappedStoryScreenState extends State<WrappedStoryScreen>
     final maxMin = top5.isNotEmpty
         ? top5.map((e) => e.totalMin).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity)
         : 1.0;
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 1900),
+      curve: Curves.linear,
+      builder: (_, t, __) {
+        double seg(double s, double e, [Curve c = Curves.easeOutCubic]) =>
+            c.transform(((t - s) / (e - s)).clamp(0.0, 1.0));
+
+        Widget reveal(double s, double e, Widget child) {
+          final v = seg(s, e);
+          return Opacity(
+            opacity: v,
+            child: Transform.translate(
+              offset: Offset(0, (1.0 - v) * 18),
+              child: child,
+            ),
+          );
+        }
+
+        final stepsShown = (_report.totalSteps * seg(0.04, 0.56)).round();
+        final peakShown = _report.peakStepDay != null
+            ? (_report.peakStepDay!.steps * seg(0.18, 0.56)).round()
+            : 0;
+        final streakShown = (_report.streak.length * seg(0.22, 0.56)).round();
+        final hotdogsShown = (_report.avgDailyHotdogs * seg(0.30, 0.68)).round();
+        final miniDogsT = seg(0.32, 0.74, Curves.linear);
+
+        return SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'HEALTH WRAPPED',
-                  style: TextStyle(
-                    color: palette.accent,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2.2,
+                reveal(
+                  0.0,
+                  0.18,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'HEALTH WRAPPED',
+                        style: TextStyle(
+                          color: palette.accent,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2.2,
+                        ),
+                      ),
+                      Text(
+                        _report.labelYear,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                Text(
-                  _report.labelYear,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            _glassCard(
-              palette,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('TOTAL STEPS', style: TextStyle(color: palette.accent, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
-                  const SizedBox(height: 4),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      formatInt(_report.totalSteps),
-                      style: TextStyle(color: palette.textPrimary, fontSize: 40, fontWeight: FontWeight.w900, height: 1.05),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${_fmtDist(_report.totalKm, _report.totalMiles)} · ${formatInt(_report.avgDailySteps)}/day avg',
-                    style: TextStyle(color: palette.textMuted, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _glassCard(
+                const SizedBox(height: 14),
+                reveal(
+                  0.04,
+                  0.26,
+                  _glassCard(
                     palette,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('BEST DAY', style: TextStyle(color: palette.accent2, fontSize: 10, fontWeight: FontWeight.w800)),
+                        Text('TOTAL STEPS', style: TextStyle(color: palette.accent, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
                         const SizedBox(height: 4),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            _report.peakStepDay != null ? formatInt(_report.peakStepDay!.steps) : '—',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                            formatInt(stepsShown),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 40, fontWeight: FontWeight.w900, height: 1.05),
                           ),
                         ),
-                        Text(_report.peakStepDay?.shortDate ?? 'steps', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_fmtDist(_report.totalKm, _report.totalMiles)} · ${formatInt(_report.avgDailySteps)}/day avg',
+                          style: TextStyle(color: palette.textMuted, fontSize: 13),
+                        ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _glassCard(
-                    palette,
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('STREAK', style: TextStyle(color: palette.accent, fontSize: 10, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_report.streak.length} days',
-                          style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                const SizedBox(height: 10),
+                reveal(
+                  0.16,
+                  0.38,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _glassCard(
+                          palette,
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('BEST DAY', style: TextStyle(color: palette.accent2, fontSize: 10, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 4),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _report.peakStepDay != null ? formatInt(peakShown) : '—',
+                                  style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              Text(_report.peakStepDay?.shortDate ?? 'steps', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                            ],
+                          ),
                         ),
-                        Text('Peak: ${_report.peakMonth.shortLabel}', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _glassCard(
+                          palette,
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('STREAK', style: TextStyle(color: palette.accent, fontSize: 10, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 4),
+                              Text(
+                                '$streakShown days',
+                                style: TextStyle(color: palette.textPrimary, fontSize: 23, fontWeight: FontWeight.w900),
+                              ),
+                              Text('Peak: ${_report.peakMonth.shortLabel}', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_report.avgDailyHotdogs > 0) ...[
+                  const SizedBox(height: 10),
+                  reveal(
+                    0.28,
+                    0.50,
+                    _glassCard(
+                      palette,
+                      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const HotdogVector(width: 20, height: 11),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'HOTDOG INDEX',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.accent,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 1.3,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    '${formatInt(hotdogsShown)} / day',
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: List.generate(5, (idx) {
+                                  final filled = idx < (_report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
+                                  final dogStart = idx * 0.14;
+                                  final dogRaw = ((miniDogsT - dogStart) / 0.44).clamp(0.0, 1.0);
+                                  final dogScale = dogRaw >= 1.0
+                                      ? 1.0
+                                      : (0.35 + 0.65 * Curves.easeOutBack.transform(dogRaw)).clamp(0.0, 1.25);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: Opacity(
+                                      opacity: dogRaw,
+                                      child: Transform.scale(
+                                        scale: dogScale,
+                                        child: HotdogVector(width: 18, height: 11, filled: filled),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                '${_report.totalYearHotdogs >= 1000000 ? '${(_report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(_report.totalYearHotdogs)} all year',
+                                style: TextStyle(color: palette.textMuted, fontSize: 11.5, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (top5.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  reveal(
+                    0.40,
+                    0.62,
+                    _glassCard(
+                      palette,
+                      padding: const EdgeInsets.all(15),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('TOP EXERCISES', style: TextStyle(color: palette.accent, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
+                          const SizedBox(height: 10),
+                          ...List.generate(top5.length, (i) {
+                            final ex = top5[i];
+                            final pct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
+                            final barT = seg(0.48 + i * 0.05, 0.78 + i * 0.04);
+                            return Padding(
+                              padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 8),
+                              child: Column(
+                                children: [
+                                  Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 22,
+                                        child: Text('${i + 1}', style: TextStyle(color: palette.accent, fontWeight: FontWeight.w900, fontSize: 14)),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          '${ex.emoji} ${ex.name}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
+                                        style: TextStyle(color: palette.textMuted, fontSize: 12.5),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 22),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(3),
+                                      child: LinearProgressIndicator(
+                                        value: pct * barT,
+                                        minHeight: 4.5,
+                                        backgroundColor: Colors.white.withAlpha(31),
+                                        valueColor: AlwaysStoppedAnimation(ex.color),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                reveal(
+                  0.58,
+                  0.80,
+                  _glassCard(
+                    palette,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('FITNESS AURA', style: TextStyle(color: palette.accent2, fontSize: 10, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 2),
+                              Text(
+                                _report.archetype.title,
+                                style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.w900),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _pill('${_report.workoutCount} WORKOUTS', palette.accent, filled: true),
                       ],
                     ),
                   ),
                 ),
               ],
             ),
-            if (_report.avgDailyHotdogs > 0) ...[
-              const SizedBox(height: 10),
-              _glassCard(
-                palette,
-                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const HotdogVector(width: 20, height: 11),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  'HOTDOG INDEX',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: palette.accent,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.3,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${formatInt(_report.avgDailyHotdogs)} / day',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: List.generate(5, (idx) {
-                            final filled = idx < (_report.avgDailyHotdogs / 10000).ceil().clamp(1, 5);
-                            return Padding(
-                              padding: const EdgeInsets.only(left: 2),
-                              child: HotdogVector(width: 18, height: 11, filled: filled),
-                            );
-                          }),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '${_report.totalYearHotdogs >= 1000000 ? '${(_report.totalYearHotdogs / 1000000).toStringAsFixed(1)}M' : formatInt(_report.totalYearHotdogs)} all year',
-                          style: TextStyle(color: palette.textMuted, fontSize: 11.5, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            if (top5.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              _glassCard(
-                palette,
-                padding: const EdgeInsets.all(15),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('TOP EXERCISES', style: TextStyle(color: palette.accent, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.4)),
-                    const SizedBox(height: 10),
-                    ...List.generate(top5.length, (i) {
-                      final ex = top5[i];
-                      final pct = (ex.totalMin / maxMin).clamp(0.14, 1.0);
-                      return Padding(
-                        padding: EdgeInsets.only(bottom: i == top5.length - 1 ? 0 : 8),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 22,
-                                  child: Text('${i + 1}', style: TextStyle(color: palette.accent, fontWeight: FontWeight.w900, fontSize: 14)),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    '${ex.emoji} ${ex.name}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w700, fontSize: 14),
-                                  ),
-                                ),
-                                Text(
-                                  '${ex.count}× · ${ex.totalHours.toStringAsFixed(1)}h',
-                                  style: TextStyle(color: palette.textMuted, fontSize: 12.5),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 22),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(3),
-                                child: LinearProgressIndicator(
-                                  value: pct,
-                                  minHeight: 4.5,
-                                  backgroundColor: Colors.white.withAlpha(31),
-                                  valueColor: AlwaysStoppedAnimation(ex.color),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            _glassCard(
-              palette,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('FITNESS AURA', style: TextStyle(color: palette.accent2, fontSize: 10, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 2),
-                        Text(
-                          _report.archetype.title,
-                          style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.w900),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _pill('${_report.workoutCount} WORKOUTS', palette.accent, filled: true),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1793,6 +2410,280 @@ class _AmbientOrb extends StatelessWidget {
           shape: BoxShape.circle,
           gradient: RadialGradient(colors: [color, color.withAlpha(0)]),
         ),
+      ),
+    );
+  }
+}
+
+class _MetricsOptionsSheet extends StatefulWidget {
+  const _MetricsOptionsSheet({
+    required this.report,
+    required this.useMiles,
+    required this.initialOptions,
+    required this.onChanged,
+  });
+
+  final WrappedReport report;
+  final bool useMiles;
+  final WrappedMetricsOptions initialOptions;
+  final ValueChanged<WrappedMetricsOptions> onChanged;
+
+  @override
+  State<_MetricsOptionsSheet> createState() => _MetricsOptionsSheetState();
+}
+
+class _MetricsOptionsSheetState extends State<_MetricsOptionsSheet> {
+  late WrappedMetricsOptions _opts;
+
+  @override
+  void initState() {
+    super.initState();
+    _opts = widget.initialOptions;
+  }
+
+  void _update(WrappedMetricsOptions next) {
+    setState(() => _opts = next);
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.report;
+    final ex = r.extras;
+    final w = r.weight;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF10111A),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).padding.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Optional Stat Pages',
+                        style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
+                      ),
+                      Text(
+                        'Toggle which body & bonus metrics appear in your story & share cards',
+                        style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _update(const WrappedMetricsOptions()),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF00F5D4),
+                      side: const BorderSide(color: Color(0x5500F5D4)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
+                    child: const Text('Show All', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _update(const WrappedMetricsOptions(
+                      showWeight: false,
+                      showBodyFat: false,
+                      showBmi: false,
+                      showVo2Max: false,
+                      showHrv: false,
+                      showSpo2: false,
+                      showFloors: false,
+                      showHydration: false,
+                    )),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                      side: const BorderSide(color: Colors.white24),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
+                    child: const Text('Hide All Optional', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+            if (w != null || ex.hasAnyBodyExtra) ...[
+              const SizedBox(height: 16),
+              const Text(
+                'BODY COMPOSITION PAGE',
+                style: TextStyle(
+                  color: Color(0xFF00F5D4),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (w != null)
+                _toggleRow(
+                  icon: Icons.monitor_weight_rounded,
+                  iconColor: const Color(0xFF00F5D4),
+                  title: 'Weight (Start to End)',
+                  subtitle: widget.useMiles
+                      ? '${w.startLbs.toStringAsFixed(1)} to ${w.endLbs.toStringAsFixed(1)} lbs (${w.weighIns} weigh-ins)'
+                      : '${w.startKg.toStringAsFixed(1)} to ${w.endKg.toStringAsFixed(1)} kg (${w.weighIns} weigh-ins)',
+                  value: _opts.showWeight,
+                  onChanged: (v) => _update(_opts.copyWith(showWeight: v)),
+                ),
+              if (ex.bodyFat != null)
+                _toggleRow(
+                  icon: Icons.percent_rounded,
+                  iconColor: const Color(0xFF00F5D4),
+                  title: 'Body Fat %',
+                  subtitle: '${ex.bodyFat!.start.toStringAsFixed(1)}% to ${ex.bodyFat!.end.toStringAsFixed(1)}%',
+                  value: _opts.showBodyFat,
+                  onChanged: (v) => _update(_opts.copyWith(showBodyFat: v)),
+                ),
+              if (ex.bmi != null)
+                _toggleRow(
+                  icon: Icons.straighten_rounded,
+                  iconColor: const Color(0xFF38BDF8),
+                  title: 'BMI',
+                  subtitle: '${ex.bmi!.start.toStringAsFixed(1)} to ${ex.bmi!.end.toStringAsFixed(1)}',
+                  value: _opts.showBmi,
+                  onChanged: (v) => _update(_opts.copyWith(showBmi: v)),
+                ),
+            ],
+            if (ex.hasAnyBonus) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'BONUS TELEMETRY PAGE',
+                style: TextStyle(
+                  color: Color(0xFF38BDF8),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (ex.vo2Max != null)
+                _toggleRow(
+                  icon: Icons.air_rounded,
+                  iconColor: const Color(0xFF22D3EE),
+                  title: 'VO2 Max / Cardio Fitness',
+                  subtitle: '${ex.vo2Max!.start.toStringAsFixed(1)} to ${ex.vo2Max!.end.toStringAsFixed(1)}',
+                  value: _opts.showVo2Max,
+                  onChanged: (v) => _update(_opts.copyWith(showVo2Max: v)),
+                ),
+              if (ex.avgHrvMs != null)
+                _toggleRow(
+                  icon: Icons.monitor_heart_rounded,
+                  iconColor: const Color(0xFFA78BFA),
+                  title: 'HRV (Heart Rate Variability)',
+                  subtitle: '${ex.avgHrvMs} ms average',
+                  value: _opts.showHrv,
+                  onChanged: (v) => _update(_opts.copyWith(showHrv: v)),
+                ),
+              if (ex.avgSpo2 != null)
+                _toggleRow(
+                  icon: Icons.bloodtype_rounded,
+                  iconColor: const Color(0xFFFF6B6B),
+                  title: 'Blood Oxygen (SpO2)',
+                  subtitle: '${ex.avgSpo2!.toStringAsFixed(1)}% average',
+                  value: _opts.showSpo2,
+                  onChanged: (v) => _update(_opts.copyWith(showSpo2: v)),
+                ),
+              if (ex.totalFloors > 0)
+                _toggleRow(
+                  icon: Icons.stairs_rounded,
+                  iconColor: const Color(0xFFFEE440),
+                  title: 'Floors Climbed',
+                  subtitle: '${formatInt(ex.totalFloors)} floors',
+                  value: _opts.showFloors,
+                  onChanged: (v) => _update(_opts.copyWith(showFloors: v)),
+                ),
+              if (ex.totalWaterLiters > 0)
+                _toggleRow(
+                  icon: Icons.water_drop_rounded,
+                  iconColor: const Color(0xFF38BDF8),
+                  title: 'Hydration Logged',
+                  subtitle: widget.useMiles
+                      ? '${formatInt(ex.totalWaterLiters * 0.264172)} gal logged'
+                      : '${formatInt(ex.totalWaterLiters)} L logged',
+                  value: _opts.showHydration,
+                  onChanged: (v) => _update(_opts.copyWith(showHydration: v)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _toggleRow({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(14),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: iconColor.withAlpha(32),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 19),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w800)),
+                Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 11.5)),
+              ],
+            ),
+          ),
+          Switch(
+            value: value,
+            activeTrackColor: const Color(0xFF00F5D4).withAlpha(140),
+            activeThumbColor: const Color(0xFF00F5D4),
+            onChanged: onChanged,
+          ),
+        ],
       ),
     );
   }

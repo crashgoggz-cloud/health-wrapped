@@ -66,6 +66,7 @@ void parseGoogleFitDailySummaryCsv(String text, HealthDataset dataset) {
   final calCols = resolver.resolveKeys(const ['calories (kcal)', 'calories']);
   final moveCols = resolver.resolveKeys(const ['move minutes count', 'move minutes']);
   final hpCols = resolver.resolveKeys(const ['heart points']);
+  final weightCols = resolver.resolveKeys(const ['average weight (kg)', 'weight (kg)', 'min weight (kg)', 'max weight (kg)']);
   final walkCols = resolver.resolveKeys(const ['walking duration (ms)']);
   final runCols = resolver.resolveKeys(const ['running duration (ms)']);
   final bikeCols = resolver.resolveKeys(const ['cycling duration (ms)', 'biking duration (ms)']);
@@ -83,6 +84,7 @@ void parseGoogleFitDailySummaryCsv(String text, HealthDataset dataset) {
     final calories = toDoubleSafe(CsvColumnResolver.pick(row, calCols));
     final moveMin = toIntSafe(CsvColumnResolver.pick(row, moveCols));
     final heartPts = toIntSafe(CsvColumnResolver.pick(row, hpCols));
+    final weightKg = toDoubleSafe(CsvColumnResolver.pick(row, weightCols));
 
     final walkMin = toDoubleSafe(CsvColumnResolver.pick(row, walkCols)) / 60000.0;
     final runMin = toDoubleSafe(CsvColumnResolver.pick(row, runCols)) / 60000.0;
@@ -96,6 +98,7 @@ void parseGoogleFitDailySummaryCsv(String text, HealthDataset dataset) {
     final activeMin = moveMin > 0 ? moveMin : (walkMin + runMin + bikeMin).round();
     if (activeMin > day.activeMinutes) day.activeMinutes = activeMin;
     if (heartPts > day.heartPoints) day.heartPoints = heartPts;
+    if (weightKg >= 20 && weightKg <= 350) day.addWeightKg(weightKg);
 
     if (sleepMin >= 60 && sleepMin <= 1440 && sleepMin > day.sleepMinutes) {
       day.sleepMinutes = sleepMin.round();
@@ -128,12 +131,15 @@ void parseGoogleFitPerDayCsv(String text, String fileName, HealthDataset dataset
   final calCols = resolver.resolveKeys(const ['calories (kcal)', 'calories']);
   final moveCols = resolver.resolveKeys(const ['move minutes count', 'move minutes']);
   final hpCols = resolver.resolveKeys(const ['heart points']);
+  final weightCols = resolver.resolveKeys(const ['average weight (kg)', 'weight (kg)']);
 
   var steps = 0.0;
   var distanceM = 0.0;
   var calories = 0.0;
   var moveMin = 0.0;
   var heartPts = 0.0;
+  var weightSum = 0.0;
+  var weightCnt = 0;
 
   for (final row in rows) {
     steps += toDoubleSafe(CsvColumnResolver.pick(row, stepCols));
@@ -141,6 +147,11 @@ void parseGoogleFitPerDayCsv(String text, String fileName, HealthDataset dataset
     calories += toDoubleSafe(CsvColumnResolver.pick(row, calCols));
     moveMin += toDoubleSafe(CsvColumnResolver.pick(row, moveCols));
     heartPts += toDoubleSafe(CsvColumnResolver.pick(row, hpCols));
+    final w = toDoubleSafe(CsvColumnResolver.pick(row, weightCols));
+    if (w >= 20 && w <= 350) {
+      weightSum += w;
+      weightCnt++;
+    }
   }
 
   final day = dataset.ensureDay(dateKey);
@@ -149,6 +160,7 @@ void parseGoogleFitPerDayCsv(String text, String fileName, HealthDataset dataset
   if (calories > day.calories) day.calories = calories;
   if (moveMin.round() > day.activeMinutes) day.activeMinutes = moveMin.round();
   if (heartPts.round() > day.heartPoints) day.heartPoints = heartPts.round();
+  if (weightCnt > 0) day.addWeightKg(weightSum / weightCnt);
 
   dataset.sources.add('Google Fit');
   dataset.filesParsed++;

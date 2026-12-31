@@ -83,6 +83,35 @@ HealthDataset generateDemoDataset() {
         ..heartPoints = heartPts
         ..addRestingHr(rhr);
 
+      // Realistic weekly body composition check-ins (weight, body fat %, BMI)
+      final dayOfYear = dt.difference(start).inDays;
+      if (dow == 1 || (m == 1 && d <= 3) || (year == 2026 && m == 12 && d == 20)) {
+        final baseStart = year == 2026 ? 84.6 : 87.2;
+        final trendDrop = (dayOfYear / 365.0) * (year == 2026 ? 5.8 : 2.6);
+        final wobble = sin(dayOfYear / 18.0) * 0.45 + (rand.nextDouble() - 0.5) * 0.5;
+        final wKg = baseStart - trendDrop + wobble;
+        day.addWeightKg(wKg);
+
+        final bfStart = year == 2026 ? 21.8 : 23.4;
+        final bfDrop = (dayOfYear / 365.0) * (year == 2026 ? 3.4 : 1.6);
+        day.addBodyFatPct(bfStart - bfDrop + (rand.nextDouble() - 0.5) * 0.35);
+        day.addBmi(wKg / (1.80 * 1.80));
+      }
+
+      // Bonus optional metrics: VO2 Max, HRV, SpO2, Floors, Hydration
+      if (d == 1 || d == 15 || (year == 2026 && m == 12 && d == 20)) {
+        final vo2Base = year == 2026 ? 45.0 : 42.5;
+        day.addVo2Max(vo2Base + (dayOfYear / 365.0) * 4.2 + (rand.nextDouble() - 0.5) * 0.6);
+      }
+      if (rand.nextDouble() < 0.72) {
+        day.addHrvMs(46 + (year == 2026 ? 6 : 0) + (rand.nextDouble() - 0.5) * 14);
+        day.addSpo2(96.8 + rand.nextDouble() * 2.4);
+      }
+      day.floors = isRest ? (2 + rand.nextInt(5)) : (7 + rand.nextInt(16));
+      if (rand.nextDouble() < 0.80) {
+        day.waterMl = 1800 + rand.nextDouble() * 1100;
+      }
+
       if (rand.nextDouble() < 0.88) {
         final sleepMin = (395 + rand.nextDouble() * 105 + ((dow == 0 || dow == 6) ? 28 : 0)).round();
         day.sleepMinutes = sleepMin;

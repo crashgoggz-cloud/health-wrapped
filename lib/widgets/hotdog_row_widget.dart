@@ -93,6 +93,7 @@ class _HotdogPainter extends CustomPainter {
 }
 
 /// Visualizes daily average hotdogs laid end-to-end as a glowing stadium row of hotdogs.
+/// Pass [progress] in `0.0..1.0` to animate hotdogs popping in sequentially down the row.
 class HotdogRowMeter extends StatelessWidget {
   const HotdogRowMeter({
     super.key,
@@ -100,12 +101,14 @@ class HotdogRowMeter extends StatelessWidget {
     required this.accentColor,
     required this.mutedColor,
     this.compact = false,
+    this.progress = 1.0,
   });
 
   final int avgDailyHotdogs;
   final Color accentColor;
   final Color mutedColor;
   final bool compact;
+  final double progress;
 
   @override
   Widget build(BuildContext context) {
@@ -173,12 +176,30 @@ class HotdogRowMeter extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(totalSlots, (idx) {
                 final isFilled = idx < fullDogs;
+                // Staggered spring wave across all 10 slots when progress < 1.0
+                final slotStart = idx * 0.068;
+                final slotEnd = (slotStart + 0.32).clamp(0.01, 1.0);
+                final rawT = ((progress - slotStart) / (slotEnd - slotStart)).clamp(0.0, 1.0);
+                final curvedT = rawT >= 1.0 ? 1.0 : Curves.easeOutBack.transform(rawT);
+                final opacity = rawT.clamp(0.0, 1.0);
+                final dy = (1.0 - curvedT) * (compact ? 7.0 : 9.0);
+                final scale = rawT >= 1.0 ? 1.0 : (0.35 + 0.65 * curvedT).clamp(0.0, 1.25);
+
                 return Padding(
                   padding: EdgeInsets.symmetric(horizontal: compact ? 1.5 : 2.0),
-                  child: HotdogVector(
-                    width: dogW,
-                    height: dogH,
-                    filled: isFilled,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: Transform.translate(
+                      offset: Offset(0, dy),
+                      child: Transform.scale(
+                        scale: scale,
+                        child: HotdogVector(
+                          width: dogW,
+                          height: dogH,
+                          filled: isFilled,
+                        ),
+                      ),
+                    ),
                   ),
                 );
               }),

@@ -23,6 +23,10 @@ final RegExp _fbDistRe = RegExp(r'^(activities[-_])?distance[-_].*\.json$');
 final RegExp _fbCalRe = RegExp(r'^(activities[-_])?calories[-_].*\.json$');
 final RegExp _fbRhrRe = RegExp(r'^resting[-_]heart[-_]rate[-_].*\.json$');
 final RegExp _fbActiveRe = RegExp(r'^(moderately|very)[-_]active[-_]minutes[-_].*\.json$');
+final RegExp _fbWeightRe = RegExp(r'^weight[-_].*\.json$');
+final RegExp _fbVo2Re = RegExp(r'^(demographic[-_])?vo2[-_]?max[-_].*\.json$');
+final RegExp _fbFloorsRe = RegExp(r'^(activities[-_])?(floors|elevation)[-_].*\.json$');
+final RegExp _fbWaterRe = RegExp(r'^water([-_]logs)?[-_].*\.json$');
 
 enum HealthFileKind {
   hcSqlite(1),
@@ -38,6 +42,10 @@ enum HealthFileKind {
   fitbitCaloriesJson(2),
   fitbitRhrJson(2),
   fitbitActiveMinJson(2),
+  fitbitWeightJson(2),
+  fitbitVo2MaxJson(2),
+  fitbitFloorsJson(2),
+  fitbitWaterJson(2),
   fitbitAzmCsv(2),
   googleHealthCsv(2);
 
@@ -75,9 +83,24 @@ HealthFileKind? classifyHealthFile(String path) {
         base.contains('active_minutes') ||
         base.contains('move_minutes') ||
         base.contains('heart_points') ||
+        base.contains('weight') ||
+        base.contains('body_composition') ||
+        base.contains('body_fat') ||
+        base.contains('bmi') ||
+        base.contains('spo2') ||
+        base.contains('oxygen_saturation') ||
+        base.contains('vo2') ||
+        base.contains('cardio_fitness') ||
+        base.contains('hrv') ||
+        base.contains('heart_rate_variability') ||
+        base.contains('floor') ||
+        base.contains('hydration') ||
+        base.contains('water') ||
         lower.contains('_googledata/') ||
         lower.contains('google health/')) {
-      if (base.contains('heart_rate') && !base.contains('resting')) {
+      if (base.contains('heart_rate') &&
+          !base.contains('resting') &&
+          !base.contains('variability')) {
         return null;
       }
       return HealthFileKind.googleHealthCsv;
@@ -90,7 +113,13 @@ HealthFileKind? classifyHealthFile(String path) {
       return HealthFileKind.gfitSessionJson;
     }
     if ((base.startsWith('derived_com.google.') || base.startsWith('raw_com.google.')) &&
-        (base.contains('step_count') || base.contains('distance') || base.contains('calories'))) {
+        (base.contains('step_count') ||
+            base.contains('distance') ||
+            base.contains('calories') ||
+            base.contains('weight') ||
+            base.contains('body.fat') ||
+            base.contains('oxygen_saturation') ||
+            base.contains('hydration'))) {
       return HealthFileKind.gfitAllDataJson;
     }
     if (_fbStepsRe.hasMatch(base)) return HealthFileKind.fitbitStepsJson;
@@ -100,6 +129,10 @@ HealthFileKind? classifyHealthFile(String path) {
     if (_fbCalRe.hasMatch(base)) return HealthFileKind.fitbitCaloriesJson;
     if (_fbRhrRe.hasMatch(base)) return HealthFileKind.fitbitRhrJson;
     if (_fbActiveRe.hasMatch(base)) return HealthFileKind.fitbitActiveMinJson;
+    if (_fbWeightRe.hasMatch(base)) return HealthFileKind.fitbitWeightJson;
+    if (_fbVo2Re.hasMatch(base)) return HealthFileKind.fitbitVo2MaxJson;
+    if (_fbFloorsRe.hasMatch(base)) return HealthFileKind.fitbitFloorsJson;
+    if (_fbWaterRe.hasMatch(base)) return HealthFileKind.fitbitWaterJson;
     return null;
   }
 
@@ -193,6 +226,14 @@ void _dispatchText(
       parseFitbitRestingHrJson(text, dataset);
     case HealthFileKind.fitbitActiveMinJson:
       parseFitbitActiveMinutesJson(text, baseName, dataset);
+    case HealthFileKind.fitbitWeightJson:
+      parseFitbitWeightJson(text, dataset);
+    case HealthFileKind.fitbitVo2MaxJson:
+      parseFitbitVo2MaxJson(text, dataset);
+    case HealthFileKind.fitbitFloorsJson:
+      parseFitbitFloorsJson(text, dataset);
+    case HealthFileKind.fitbitWaterJson:
+      parseFitbitWaterJson(text, dataset);
     case HealthFileKind.fitbitAzmCsv:
       parseFitbitAzmCsv(text, dataset);
     case HealthFileKind.googleHealthCsv:
