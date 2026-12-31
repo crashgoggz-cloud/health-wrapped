@@ -211,6 +211,10 @@ void scanFastTwoColumnCsv(
   if (nl == -1) return;
   pos = nl + 1;
 
+  // Monotonic next-quote pointer: O(N) across the ENTIRE file (never O(N^2)!)
+  var nextQuote = text.indexOf('"', pos);
+  var noMoreCommas = false;
+
   while (pos < len) {
     nl = text.indexOf('\n', pos);
     final nextPos = nl == -1 ? len : nl + 1;
@@ -218,12 +222,20 @@ void scanFastTwoColumnCsv(
     if (end > pos && text.codeUnitAt(end - 1) == _cr) end--;
 
     if (end > pos) {
-      // Check for quotes inside [pos, end)
-      final qIdx = text.indexOf('"', pos);
-      if (qIdx == -1 || qIdx >= end) {
+      while (nextQuote != -1 && nextQuote < pos) {
+        nextQuote = text.indexOf('"', pos);
+      }
+      final lineHasQuote = nextQuote != -1 && nextQuote < end;
+
+      if (!lineHasQuote) {
+        if (noMoreCommas) break;
         if (isTwoCol) {
           final comma = text.indexOf(',', pos);
-          if (comma != -1 && comma < end) {
+          if (comma == -1) {
+            noMoreCommas = true;
+            break;
+          }
+          if (comma < end) {
             final c0 = text.substring(pos, comma);
             final c1 = text.substring(comma + 1, end);
             if (dateIdx == 0) {
@@ -239,14 +251,16 @@ void scanFastTwoColumnCsv(
           var col = 0;
           var colStart = pos;
           while (col <= maxIdx && colStart <= end) {
-            final cIdx = text.indexOf(',', colStart);
-            final colEnd = (cIdx == -1 || cIdx > end) ? end : cIdx;
+            final cIdx = noMoreCommas ? -1 : text.indexOf(',', colStart);
+            if (cIdx == -1) noMoreCommas = true;
+            final hasCommaInLine = cIdx != -1 && cIdx < end;
+            final colEnd = hasCommaInLine ? cIdx : end;
             if (col == dateIdx) {
               dStr = text.substring(colStart, colEnd);
             } else if (col == valIdx) {
               vStr = text.substring(colStart, colEnd);
             }
-            if (cIdx == -1 || cIdx >= end) break;
+            if (!hasCommaInLine) break;
             colStart = cIdx + 1;
             col++;
           }

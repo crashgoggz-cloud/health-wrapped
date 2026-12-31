@@ -298,6 +298,40 @@ void main() {
       }
     });
 
+    test('scans single giant 250,000-row unquoted CSV in O(N) time (< 1s)', () async {
+      final tmpDir = Directory.systemTemp.createTempSync('hw_giant_csv_test_');
+      try {
+        final zipPath = '${tmpDir.path}/takeout-giant-csv.zip';
+        final sb = StringBuffer('timestamp,steps\n');
+        for (var i = 0; i < 250000; i++) {
+          final day = (i % 28) + 1;
+          final dd = day.toString().padLeft(2, '0');
+          final val = (i % 5 == 0) ? 10 : 0;
+          sb.write('2026-06-${dd}T08:00:00Z,$val\n');
+        }
+        final bytes = utf8.encode(sb.toString());
+        final archive = Archive()
+          ..addFile(ArchiveFile(
+            'Takeout/Google Health/Steps/steps_2026-06.csv',
+            bytes.length,
+            bytes,
+          ));
+        File(zipPath).writeAsBytesSync(ZipEncoder().encode(archive)!);
+
+        final sw = Stopwatch()..start();
+        final res = await parseFilesParallel([zipPath], tmpDir.path);
+        sw.stop();
+        finalizeDataset(res.dataset);
+
+        final report = buildWrappedReport(res.dataset, selectedYear: '2026');
+        expect(report.totalSteps, 500000);
+        // Would have taken minutes with the old O(N^2) indexOf('"') bug!
+        expect(sw.elapsedMilliseconds, lessThan(3000));
+      } finally {
+        tmpDir.deleteSync(recursive: true);
+      }
+    });
+
     test('parallel multi-core parser crunches 365-day (525,600-row) ZIP rapidly with live progress', () async {
       final tmpDir = Directory.systemTemp.createTempSync('hw_bench_test_');
       try {

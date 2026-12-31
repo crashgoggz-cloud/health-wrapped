@@ -35,7 +35,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _appInfoChannel = MethodChannel('com.healthwrapped.app/app_info');
-  static const String _fallbackRev = 'v1.0.9 (rev 10)';
+  static const String _fallbackRev = 'v1.0.10 (rev 11)';
 
   bool _isParsing = false;
   ImportCancelToken? _cancelToken;

@@ -10,25 +10,24 @@ final RegExp _isoDurRe = RegExp(
 );
 final RegExp _fileDateRe = RegExp(r'(\d{4}-\d{2}-\d{2})');
 
-// Hoisted TCX XML RegExps (compiled once instead of per-.tcx file)
-final RegExp _tcxActivityRe = RegExp(
-  r'<Activity\b[^>]*Sport="([^"]+)"[^>]*>([\s\S]*?)</Activity>',
-  caseSensitive: false,
-);
-final RegExp _tcxLapRe = RegExp(r'<Lap\b[^>]*>([\s\S]*?)</Lap>', caseSensitive: false);
-final RegExp _tcxIdRe = RegExp(r'<Id>([^<]+)</Id>', caseSensitive: false);
-final RegExp _tcxLapStartRe = RegExp(r'<Lap\b[^>]*StartTime="([^"]+)"', caseSensitive: false);
-final RegExp _tcxTimeRe = RegExp(r'<TotalTimeSeconds>([^<]+)</TotalTimeSeconds>', caseSensitive: false);
-final RegExp _tcxDistRe = RegExp(r'<DistanceMeters>([^<]+)</DistanceMeters>', caseSensitive: false);
-final RegExp _tcxCalRe = RegExp(r'<Calories>([^<]+)</Calories>', caseSensitive: false);
-final RegExp _tcxAvgHrRe = RegExp(
-  r'<AverageHeartRateBpm[^>]*>[\s\S]*?<Value>([^<]+)</Value>',
-  caseSensitive: false,
-);
-final RegExp _tcxMaxHrRe = RegExp(
-  r'<MaximumHeartRateBpm[^>]*>[\s\S]*?<Value>([^<]+)</Value>',
-  caseSensitive: false,
-);
+String? _extractXmlTagValue(String xml, String openTag, String closeTag, int start, int end) {
+  final openIdx = xml.indexOf(openTag, start);
+  if (openIdx == -1 || openIdx >= end) return null;
+  final gtIdx = xml.indexOf('>', openIdx + openTag.length - 1);
+  if (gtIdx == -1 || gtIdx >= end) return null;
+  final closeIdx = xml.indexOf(closeTag, gtIdx + 1);
+  if (closeIdx == -1 || closeIdx > end) return null;
+  return xml.substring(gtIdx + 1, closeIdx).trim();
+}
+
+String? _extractXmlAttr(String xml, String attrPrefix, int start, int end) {
+  final idx = xml.indexOf(attrPrefix, start);
+  if (idx == -1 || idx >= end) return null;
+  final valStart = idx + attrPrefix.length;
+  final valEnd = xml.indexOf('"', valStart);
+  if (valEnd == -1 || valEnd > end) return null;
+  return xml.substring(valStart, valEnd);
+}
 
 double _parseDurationMinutes(dynamic raw, DateTime? start, DateTime? end) {
   if (raw is String) {
@@ -246,59 +245,103 @@ void parseGoogleFitSessionJson(String text, HealthDataset dataset) {
   }
 }
 
-/// Parses Takeout/Fit/Activities/*.tcx workout XML files.
+/// Parses Takeout/Fit/Activities/*.tcx workout XML files in O(N) time without
+/// backtracking regexes, skipping huge `<Track>...</Track>` GPS point blocks.
 void parseGoogleFitTcx(String text, HealthDataset dataset) {
-  if (!text.contains('<Activity')) return;
+  var pos = text.indexOf('<Activity');
+  if (pos == -1) return;
 
   var added = 0;
-  for (final match in _tcxActivityRe.allMatches(text)) {
-    final name = normalizeActivityName(match.group(1));
-    if (name == null) continue;
-    final body = match.group(2) ?? '';
+  final len = text.length;
 
-    final startStr = _tcxIdRe.firstMatch(body)?.group(1) ?? _tcxLapStartRe.firstMatch(body)?.group(1);
-    final startDt = parseTimestamp(startStr);
-    final dateKey = toDateKey(startDt);
-    if (dateKey == null) continue;
+  while (pos != -1 && pos < len) {
+    final tagEnd = text.indexOf('>', pos);
+    if (tagEnd == -1) break;
+    final actClose = text.indexOf('</Activity>', tagEnd);
+    final actEnd = actClose == -1 ? len : actClose;
 
-    var totalSec = 0.0;
-    var distanceM = 0.0;
-    var calories = 0.0;
-    var avgHrSum = 0.0;
-    var avgHrCount = 0;
-    double? maxHr;
+    final sport = _extractXmlAttr(text, 'Sport="', pos, tagEnd);
+    final name = normalizeActivityName(sport);
 
-    for (final lap in _tcxLapRe.allMatches(body)) {
-      final lb = lap.group(1) ?? '';
-      totalSec += toDoubleSafe(_tcxTimeRe.firstMatch(lb)?.group(1));
-      distanceM += toDoubleSafe(_tcxDistRe.firstMatch(lb)?.group(1));
-      calories += toDoubleSafe(_tcxCalRe.firstMatch(lb)?.group(1));
-      final ahr = toDoubleSafe(_tcxAvgHrRe.firstMatch(lb)?.group(1));
-      if (ahr > 30 && ahr < 230) {
-        avgHrSum += ahr;
-        avgHrCount++;
+    if (name != null) {
+      // Find <Id> or first <Lap StartTime="...">
+      var startStr = _extractXmlTagValue(text, '<Id', '</Id>', tagEnd, actEnd);
+      var lapPos = text.indexOf('<Lap', tagEnd);
+      if (startStr == null && lapPos != -1 && lapPos < actEnd) {
+        final lapTagEnd = text.indexOf('>', lapPos);
+        if (lapTagEnd != -1 && lapTagEnd < actEnd) {
+          startStr = _extractXmlAttr(text, 'StartTime="', lapPos, lapTagEnd);
+        }
       }
-      final mhr = toDoubleSafe(_tcxMaxHrRe.firstMatch(lb)?.group(1));
-      if (mhr > 30 && mhr < 240 && (maxHr == null || mhr > maxHr)) maxHr = mhr;
+
+      final startDt = parseTimestamp(startStr);
+      final dateKey = toDateKey(startDt);
+
+      if (dateKey != null) {
+        var totalSec = 0.0;
+        var distanceM = 0.0;
+        var calories = 0.0;
+        var avgHrSum = 0.0;
+        var avgHrCount = 0;
+        double? maxHr;
+
+        while (lapPos != -1 && lapPos < actEnd) {
+          final lapTagEnd = text.indexOf('>', lapPos);
+          if (lapTagEnd == -1 || lapTagEnd >= actEnd) break;
+          final lapClose = text.indexOf('</Lap>', lapTagEnd);
+          final lapEnd = (lapClose == -1 || lapClose > actEnd) ? actEnd : lapClose;
+
+          // Summary tags sit BEFORE <Track>; bounding search before <Track> skips 99% of GPS XML!
+          final trackIdx = text.indexOf('<Track', lapTagEnd);
+          final headerEnd = (trackIdx != -1 && trackIdx < lapEnd) ? trackIdx : lapEnd;
+
+          totalSec += toDoubleSafe(_extractXmlTagValue(text, '<TotalTimeSeconds', '</TotalTimeSeconds>', lapTagEnd, headerEnd));
+          distanceM += toDoubleSafe(_extractXmlTagValue(text, '<DistanceMeters', '</DistanceMeters>', lapTagEnd, headerEnd));
+          calories += toDoubleSafe(_extractXmlTagValue(text, '<Calories', '</Calories>', lapTagEnd, headerEnd));
+
+          final avgHrBlock = text.indexOf('<AverageHeartRateBpm', lapTagEnd);
+          if (avgHrBlock != -1 && avgHrBlock < headerEnd) {
+            final avgHrClose = text.indexOf('</AverageHeartRateBpm>', avgHrBlock);
+            final blockEnd = (avgHrClose != -1 && avgHrClose < lapEnd) ? avgHrClose : headerEnd;
+            final ahr = toDoubleSafe(_extractXmlTagValue(text, '<Value', '</Value>', avgHrBlock, blockEnd));
+            if (ahr > 30 && ahr < 230) {
+              avgHrSum += ahr;
+              avgHrCount++;
+            }
+          }
+
+          final maxHrBlock = text.indexOf('<MaximumHeartRateBpm', lapTagEnd);
+          if (maxHrBlock != -1 && maxHrBlock < headerEnd) {
+            final maxHrClose = text.indexOf('</MaximumHeartRateBpm>', maxHrBlock);
+            final blockEnd = (maxHrClose != -1 && maxHrClose < lapEnd) ? maxHrClose : headerEnd;
+            final mhr = toDoubleSafe(_extractXmlTagValue(text, '<Value', '</Value>', maxHrBlock, blockEnd));
+            if (mhr > 30 && mhr < 240 && (maxHr == null || mhr > maxHr)) maxHr = mhr;
+          }
+
+          lapPos = text.indexOf('<Lap', lapEnd);
+        }
+
+        final durationMin = totalSec / 60.0;
+        if (durationMin >= 1) {
+          final startMs = startDt?.millisecondsSinceEpoch ?? 0;
+          dataset.workouts.add(WorkoutRecord(
+            id: 'gfit-tcx-$dateKey-$startMs-$name',
+            name: name,
+            date: dateKey,
+            startTimeMs: startMs,
+            durationMin: durationMin,
+            calories: calories,
+            distanceM: distanceM,
+            avgHr: avgHrCount > 0 ? avgHrSum / avgHrCount : null,
+            maxHr: maxHr,
+            source: 'Google Fit',
+          ));
+          added++;
+        }
+      }
     }
 
-    final durationMin = totalSec / 60.0;
-    if (durationMin < 1) continue;
-
-    final startMs = startDt?.millisecondsSinceEpoch ?? 0;
-    dataset.workouts.add(WorkoutRecord(
-      id: 'gfit-tcx-$dateKey-$startMs-$name',
-      name: name,
-      date: dateKey,
-      startTimeMs: startMs,
-      durationMin: durationMin,
-      calories: calories,
-      distanceM: distanceM,
-      avgHr: avgHrCount > 0 ? avgHrSum / avgHrCount : null,
-      maxHr: maxHr,
-      source: 'Google Fit',
-    ));
-    added++;
+    pos = actClose == -1 ? -1 : text.indexOf('<Activity', actClose + 11);
   }
 
   if (added > 0) {

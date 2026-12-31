@@ -28,8 +28,32 @@ final RegExp _fbVo2Re = RegExp(r'^(demographic[-_])?vo2[-_]?max[-_].*\.json$');
 final RegExp _fbFloorsRe = RegExp(r'^(activities[-_])?(floors|elevation)[-_].*\.json$');
 final RegExp _fbWaterRe = RegExp(r'^water([-_]logs)?[-_].*\.json$');
 
-/// Safety cap for individual uncompressed CSV/JSON entries to prevent mobile OOM on freak raw dumps.
+/// Safety caps for individual uncompressed entries to prevent mobile OOM on freak raw dumps.
+/// Streaming CSV/TCX scanners handle up to 48 MB easily; DOM-parsed JSON is capped at 24 MB.
 const int _maxTextEntryBytes = 48 * 1024 * 1024;
+const int _maxJsonEntryBytes = 24 * 1024 * 1024;
+
+bool _exceedsEntrySizeCap(HealthFileKind kind, int bytes) {
+  if (kind == HealthFileKind.hcSqlite) return false;
+  switch (kind) {
+    case HealthFileKind.gfitAllDataJson:
+    case HealthFileKind.gfitSessionJson:
+    case HealthFileKind.fitbitStepsJson:
+    case HealthFileKind.fitbitExerciseJson:
+    case HealthFileKind.fitbitSleepJson:
+    case HealthFileKind.fitbitDistanceJson:
+    case HealthFileKind.fitbitCaloriesJson:
+    case HealthFileKind.fitbitRhrJson:
+    case HealthFileKind.fitbitActiveMinJson:
+    case HealthFileKind.fitbitWeightJson:
+    case HealthFileKind.fitbitVo2MaxJson:
+    case HealthFileKind.fitbitFloorsJson:
+    case HealthFileKind.fitbitWaterJson:
+      return bytes > _maxJsonEntryBytes;
+    default:
+      return bytes > _maxTextEntryBytes;
+  }
+}
 
 /// Cooperative cancellation handle that also kills any active worker Isolates immediately.
 class ImportCancelToken {
@@ -333,9 +357,8 @@ void _workerEntry(_WorkerRequest req) {
       final entry = item.entry;
       final baseName = _baseName(entry.entryPath);
       try {
-        if (item.kind != HealthFileKind.hcSqlite &&
-            entry.uncompressedSize > _maxTextEntryBytes) {
-          // Skip freak multi-hundred-MB single text files so mobile RAM stays safe
+        if (_exceedsEntrySizeCap(item.kind, entry.uncompressedSize)) {
+          // Skip freak multi-hundred-MB single text/JSON files so mobile RAM stays safe
           reportOne();
           continue;
         }
@@ -361,7 +384,7 @@ void _workerEntry(_WorkerRequest req) {
     for (final item in req.looseItems) {
       try {
         final file = File(item.path);
-        if (item.kind != HealthFileKind.hcSqlite && file.lengthSync() > _maxTextEntryBytes) {
+        if (_exceedsEntrySizeCap(item.kind, file.lengthSync())) {
           reportOne();
           continue;
         }
@@ -485,8 +508,7 @@ IsolateParseResult parseFilesSync(List<String> filePaths, String tempDirPath) {
       final entry = item.entry;
       final baseName = _baseName(entry.entryPath);
       try {
-        if (item.kind != HealthFileKind.hcSqlite &&
-            entry.uncompressedSize > _maxTextEntryBytes) {
+        if (_exceedsEntrySizeCap(item.kind, entry.uncompressedSize)) {
           continue;
         }
         final raf = openFiles.putIfAbsent(
