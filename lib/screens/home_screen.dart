@@ -90,10 +90,10 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _error = null);
 
     try {
+      // FilePicker.pickFiles (plural) natively enables Android multi-select in file_picker 13+
       final pickedFiles = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['zip', 'csv', 'json', 'tcx', 'db'],
-        allowMultiple: true,
       );
       if (pickedFiles.isEmpty) return;
 
